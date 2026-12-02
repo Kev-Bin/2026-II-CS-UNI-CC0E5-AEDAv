@@ -15,6 +15,7 @@
 #include "containers/containers/Heap.h"
 #include "containers/containers/Trees/Binary Trees/BinarySearchTree.h"
 #include "containers/containers/Trees/Binary Trees/AVLTree.h"
+#include "containers/containers/Trees/BTree/BTree.h"
 #include "containers/containers/Trees/HashTable.h"
 #include "containers/containers/Trees/MerkleTree.h"
 #include "Demos.h"
@@ -683,8 +684,122 @@ void DemoAVLTree() {
         "avltree_desc.txt"
     );
 }
+
+void DemoBTree() {
+    using IntAscTree  = BTree<BTreeAscTraits<TX>>;
+    using IntDescTree = BTree<BTreeDescTraits<TX>>;
+
+    const string treeName     = "BTree";
+    const string ascFilename  = "btree_asc.txt";
+    const string descFilename = "btree_desc.txt";
+
+    ofstream(ascFilename, ios::trunc).close();
+    ofstream(descFilename, ios::trunc).close();
+
+    const vector<pair<TX, Ref>> elements = {
+        {8, 18}, {3, 13}, {10, 20}, {1, 11},
+        {6, 16}, {14, 24}, {4, 14}, {7, 17}, {13, 23}
+    };
+
+    cout << "-- PRUEBAS DE INSERT (" << treeName << " ASCENDING, orden 3) --\n";
+
+    IntAscTree ascTree(3);
+    TestContainer(ascTree, elements, ascFilename);
+
+    cout << "-- PRUEBAS DE INSERT (" << treeName << " DESCENDING, orden 3) --\n";
+
+    IntDescTree descTree(3);
+    TestContainer(descTree, elements, descFilename);
+
+    cout << "-- PRUEBAS DE ORDEN --\n";
+
+    IntAscTree order5(5);
+    InsertElements(order5, elements);
+    cout << "Mismos elementos con orden 5 (paginas de hasta 4 claves):\n" << order5 << endl;
+
+    IntAscTree order1(1);
+    cout << "Orden 1 se ajusta a: " << order1.order() << endl;
+
+
+    cout << "-- PRUEBAS DE RECORRIDO (" << treeName << " ASCENDING) --\n";
+    TestForwardTraversal(ascTree);
+
+    // En orden descendente el primer elemento es el maximo: ningun valor es
+    // mayor, asi que FirstThat lanza (igual que maneja TestTraversal).
+    cout << "-- PRUEBAS DE RECORRIDO (" << treeName << " DESCENDING) --\n";
+    try {
+        TestForwardTraversal(descTree);
+    } catch (const std::exception& e) {
+        cerr << "FirstThat: " << e.what() << endl;
+    }
+
+    cout << "-- PRUEBAS DE DUPLICADOS --\n";
+
+    IntAscTree dupTree({{5, 1}, {3, 2}, {5, 3}, {7, 4}, {5, 5}, {3, 6}}, 3);
+
+    cout << "Valores repetidos con distinto Ref (conservan el orden de llegada):\n\t";
+    dupTree.write(cout);
+    cout << endl << dupTree << endl;
+
+    dupTree.remove(5, 3);
+    cout << "Luego de remove(5, 3) (solo ese par):\n\t";
+    dupTree.write(cout);
+    cout << endl;
+
+    cout << "-- PRUEBAS DE REMOVE --\n";
+
+    IntAscTree removeTree(3);
+    for (TX v = 1; v <= 9; ++v)
+        removeTree.push(v, v);
+
+    cout << "Arbol inicial:\n" << removeTree << endl;
+
+    removeTree.remove(9, 9);
+    cout << "remove(9, 9) - hoja con claves de sobra:\n" << removeTree << endl;
+
+    removeTree.remove(4, 4);
+    cout << "remove(4, 4) - clave de la raiz (predecesor, fusion y prestamo):\n" << removeTree << endl;
+
+    removeTree.remove(1, 1);
+    removeTree.remove(2, 2);
+    cout << "remove(1, 1) y remove(2, 2) - fusiones:\n" << removeTree << endl;
+
+    removeTree.remove(99, 1);
+    removeTree.remove(5, 99);
+    cout << "remove(99, 1) y remove(5, 99) - no existen, sin cambios:\n" << removeTree << endl;
+
+    for (TX v : {3, 5, 6, 7, 8})
+        removeTree.remove(v, v);
+    cout << "Luego de remover todo, empty(): " << removeTree.empty() << endl;
+
+    cout << "-- PRUEBAS DE REINSERCION --\n";
+
+    ascTree.push(5, 15);
+    ascTree.push(2, 12);
+    ascTree.push(12, 22);
+
+    cout << "AscTree luego de 3 inserts:\n" << ascTree << endl;
+
+    TestTreeCopyAndClear(ascTree, treeName);
+
+    cout << "-- PRUEBAS DE LECTURA --\n";
+
+    IntAscTree loadedTree(4);
+
+    ifstream in(ascFilename);
+    in >> loadedTree;
+    in.close();
+
+    cout << treeName << " leido desde archivo (con orden 4):\n"
+         << loadedTree << endl;
+
+    cout << "-- RECORRIDOS DEL ARBOL LEIDO --\n";
+    TestForwardTraversal(loadedTree);
+
+    TestEmptyTree<IntAscTree>();
+}
 void DemoHashTable() {
-    // Clave: codigo de alumno (TX), valor asociado: nota (Ref)
+
     using AscTable  = HashTable<TX, Ref, HashTableAscTraits<TX, Ref>>;
     using DescTable = HashTable<TX, Ref, HashTableDescTraits<TX, Ref>>;
 
@@ -699,9 +814,6 @@ void DemoHashTable() {
         {6, 16}, {14, 24}, {4, 14}, {7, 17}, {13, 23}
     };
 
-    // --------------------------------------------------
-    // INSERTION + TRAVERSALS (reutiliza helpers genericos)
-    // --------------------------------------------------
 
     cout << "-- PRUEBAS DE INSERT (HashTable ASCENDING) --\n";
     AscTable ascTable;
@@ -722,10 +834,6 @@ void DemoHashTable() {
         cout << node << " ";
     cout << "]" << endl;
 
-    // --------------------------------------------------
-    // OPERACIONES DE MAPA
-    // --------------------------------------------------
-
     cout << "-- PRUEBAS DE CLAVE DUPLICADA (actualiza, no duplica) --\n";
     ascTable.push(8, 99);
     cout << "push(8, 99):\n" << ascTable << endl;
@@ -741,8 +849,8 @@ void DemoHashTable() {
         cout << "at(42):       excepcion -> " << e.what() << endl;
     }
 
-    ascTable[6] += 100;
-    cout << "ascTable[6] += 100 -> at(6) = " << ascTable.at(6) << endl;
+    ascTable[6] += 10;
+    cout << "ascTable[6] += 10 -> at(6) = " << ascTable.at(6) << endl;
 
     ascTable[42] = 52;   // clave nueva: operator[] la inserta
     cout << "ascTable[42] = 52:\n" << ascTable << endl;
@@ -750,8 +858,8 @@ void DemoHashTable() {
     cout << "-- PRUEBAS DE REMOVE POR CLAVE --\n";
     ascTable.remove(3);    // nodo con dos hijos
     ascTable.remove(42);   // hoja
-    ascTable.remove(1000); // clave inexistente: no hace nada
-    cout << "Luego de remove(3), remove(42), remove(1000):\n" << ascTable << endl;
+    ascTable.remove(99); // clave inexistente: no hace nada
+    cout << "Luego de remove(3), remove(42), remove(99):\n" << ascTable << endl;
     cout << "contains(3): " << ascTable.contains(3) << endl;
 
     // --------------------------------------------------
@@ -866,9 +974,9 @@ void DemoMerkleTree() {
          << " | posiciones: " << tree.slotCount() << endl;
 
     Merkle::Hash before = tree.root();
-    tree.remove(999, 9);
+    tree.remove(99, 9);
     tree.remove(10, 4);
-    cout << "remove(999, 9) y remove(10, 4) no coinciden, raiz sin cambios: "
+    cout << "remove(99, 9) y remove(10, 4) no coinciden, raiz sin cambios: "
          << (tree.root() == before) << endl;
 
     cout << "-- VERIFICACION POR HASH --\n";

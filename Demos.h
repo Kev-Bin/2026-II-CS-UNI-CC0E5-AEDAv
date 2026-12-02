@@ -10,6 +10,7 @@ void DemoDoublyLinkedList();
 void DemoCircularDoublyLinkedList();
 void DemoHeap();
 void DemoBinarySearchTree();
+void DemoBTree();
 void DemoHashTable();
 void DemoMerkleTree();
 #endif // __DEMOS_H__

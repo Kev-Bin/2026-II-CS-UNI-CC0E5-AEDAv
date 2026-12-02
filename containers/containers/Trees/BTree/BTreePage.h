@@ -235,7 +235,7 @@ public:
 
         if (!m_page->isLeaf()) {
             size_t next = m_index + 1;
-            PagePtr     sub  = m_page->child(next);
+            PagePtr sub = m_page->child(next);
 
             if (next < m_page->size())
                 m_stack.pushBack(m_page, next);
@@ -269,12 +269,6 @@ private:
         while (!page->isLeaf()) {
             m_stack.pushBack(page, 0);
             page = page->child(0);
-        }
-
-        if (page->empty()) {
-            m_page = nullptr;
-            set(nullptr);
-            return;
         }
 
         m_page  = page;

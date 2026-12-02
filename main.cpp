@@ -17,5 +17,6 @@ int main() {
     DemoBinarySearchTree();
     DemoHashTable();
     DemoMerkleTree();
+    DemoBTree();
     return 0;
 }
