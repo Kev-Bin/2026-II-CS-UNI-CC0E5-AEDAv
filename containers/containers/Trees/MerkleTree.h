@@ -8,7 +8,7 @@
 #include <utility>
 #include "../vector.h"
 #include "../Heap.h"
-#include "BinaryTree.h"
+#include "Binary Trees/BinaryTree.h"
 #include "../../../types.h"
 
 // Merkle tree como LISTA de hojas: cada hoja se identifica por su indice

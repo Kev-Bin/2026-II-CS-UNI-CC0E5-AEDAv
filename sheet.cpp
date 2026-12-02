@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "containers/containers/Spreadsheet/Spreadsheet.h"
+#include "containers/containers/Spreadsheet/SpreadsheetIO.h"
 
 using namespace std;
 
@@ -15,14 +16,16 @@ using namespace std;
 //   B8 =               borra la celda
 //   ver C1             muestra la formula, su arbol, sus dependientes y su valor
 //   afecta A1          celdas afectadas si cambia A1 (orden de recalculo)
+//   guardar hoja.csv   escribe la hoja en un archivo (operator<<)
+//   abrir hoja.csv     lee la hoja de un archivo (operator>>)
 //   ayuda | salir
 
 using Sheet = Spreadsheet<10, 10>;
 
-static string Trim(const string &s) {
-    size_t b = s.find_first_not_of(" \t\r\n");
-    if (b == string::npos) return "";
-    size_t e = s.find_last_not_of(" \t\r\n");
+static ss_string Trim(const ss_string &s) {
+    ss_index b = s.find_first_not_of(" \t\r\n");
+    if (b == ss_string::npos) return "";
+    ss_index e = s.find_last_not_of(" \t\r\n");
     return s.substr(b, e - b + 1);
 }
 
@@ -34,13 +37,38 @@ static void Help() {
             "  B8 =             borra la celda\n"
             "  ver C1           arbol de la formula, dependientes y valor\n"
             "  afecta A1        celdas afectadas si cambia A1\n"
+            "  guardar hoja.csv escribe la hoja en un archivo\n"
+            "  abrir hoja.csv   lee la hoja de un archivo\n"
             "  salir\n";
 }
 
+static void SaveSheet(const Sheet &sheet, const ss_string &path) {
+    ss_ofstream file(path);
+    if (!file.is_open() || !(file << sheet)) {
+        cout << "No se pudo escribir '" << path << "'.\n";
+        return;
+    }
+    cout << "Hoja guardada en '" << path << "'.\n";
+}
+
+static void LoadSheet(Sheet &sheet, const ss_string &path) {
+    ss_ifstream file(path);
+    if (!file.is_open()) {
+        cout << "No se pudo abrir '" << path << "'.\n";
+        return;
+    }
+    if (!(file >> sheet)) {
+        cout << "'" << path << "' no tiene el formato esperado; la hoja no cambio.\n";
+        return;
+    }
+    sheet.Print();
+    cout << "Hoja leida de '" << path << "'. Celdas evaluadas: " << sheet.LastRecalculated() << '\n';
+}
+
 // Imprime una lista de celdas: " C1 D1 E1" o " ninguna".
-static void PrintCells(const vector<CellId> &cells) {
+static void PrintCells(const vector<ss_cell_id> &cells) {
     if (cells.empty()) cout << " ninguna";
-    for (CellId id : cells) cout << ' ' << Sheet::NameOf(id);
+    for (ss_cell_id id : cells) cout << ' ' << Sheet::NameOf(id);
     cout << '\n';
 }
 
@@ -57,8 +85,8 @@ static void PrintDependents(const Cell &cell) {
 }
 
 // Trazabilidad: todas las celdas que cambian si cambia 'ref'.
-static void ShowAffected(Sheet &sheet, const string &ref) {
-    size_t r, c;
+static void ShowAffected(Sheet &sheet, const ss_string &ref) {
+    ss_index r, c;
     if (!Sheet::ParseRef(ref, r, c)) {
         cout << "Celda invalida: '" << ref << "'. Use A1..J10.\n";
         return;
@@ -68,13 +96,13 @@ static void ShowAffected(Sheet &sheet, const string &ref) {
 }
 
 // Muestra el detalle de una celda: texto, arbol de expresion, dependientes y valor.
-static void Show(Sheet &sheet, const string &ref) {
-    size_t r, c;
+static void Show(Sheet &sheet, const ss_string &ref) {
+    ss_index r, c;
     if (!Sheet::ParseRef(ref, r, c)) {
         cout << "Celda invalida: '" << ref << "'. Use A1..J10.\n";
         return;
     }
-    string name = Token::CellName(r, c);
+    ss_string name = Token::CellName(r, c);
     Cell *pCell = sheet.Get(r, c);
 
     if (!pCell) {                       // nullptr: nadie la uso ni la referencia
@@ -112,7 +140,7 @@ int main() {
     sheet.Print();
     cout << "Escriba 'ayuda' para ver los comandos.\n";
 
-    string line;
+    ss_string line;
     while (true) {
         cout << "> ";
         if (!getline(cin, line)) break;
@@ -129,14 +157,22 @@ int main() {
             ShowAffected(sheet, Trim(line.substr(7)));
             continue;
         }
+        if (line.rfind("guardar ", 0) == 0) {
+            SaveSheet(sheet, Trim(line.substr(8)));
+            continue;
+        }
+        if (line.rfind("abrir ", 0) == 0) {
+            LoadSheet(sheet, Trim(line.substr(6)));
+            continue;
+        }
 
-        size_t eq = line.find('=');
-        if (eq == string::npos) {
+        ss_index eq = line.find('=');
+        if (eq == ss_string::npos) {
             cout << "Formato: <Celda> = <valor>   (ej. B8 = 72). 'ayuda' para mas.\n";
             continue;
         }
-        string ref   = Trim(line.substr(0, eq));
-        string value = Trim(line.substr(eq + 1));
+        ss_string ref   = Trim(line.substr(0, eq));
+        ss_string value = Trim(line.substr(eq + 1));
 
         if (!sheet.Set(ref, value)) {
             cout << "Celda invalida: '" << ref << "'. Use A1..J10.\n";
@@ -150,9 +186,9 @@ int main() {
         sheet.Print();
 
         // Trazabilidad del cambio: que otras celdas se vieron afectadas.
-        size_t r, c;
+        ss_index r, c;
         Sheet::ParseRef(ref, r, c);
-        vector<CellId> affected = sheet.Affected(r, c);
+        vector<ss_cell_id> affected = sheet.Affected(r, c);
         if (!affected.empty()) {
             cout << "Afectadas por " << Token::CellName(r, c) << ":";
             PrintCells(affected);

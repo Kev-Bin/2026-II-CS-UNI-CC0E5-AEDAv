@@ -2,13 +2,9 @@
 #define __HASH_TABLE_H__
 
 #include <stdexcept>
-#include "AVLTree.h"
+#include "Binary Trees/AVLTree.h"
 
-// Tabla clave -> valor respaldada por un AVLTree.
-// Cada nodo guarda la clave en getValue() y el valor asociado en getRef().
-//
-// Nota: Container::push(value, ref) recibe el valor como 'Ref' (long long),
-// por lo que V debe poder construirse desde Ref.
+
 template <typename K, typename V>
 using HashTableNode = AVLTreeNode<K, V>;
 

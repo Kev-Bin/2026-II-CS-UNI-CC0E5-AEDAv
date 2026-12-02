@@ -11,26 +11,27 @@
 #include "ExpressionTree.h"
 #include "../Lists/linkedlist.h"
 
-// Identificador de una celda dentro de la hoja: fila * COLS + col.
+#include "../../../types.h"
+
+// ss_cell_id (types.h) identifica una celda dentro de la hoja: fila * COLS + col.
 // Es lo que se guarda en las listas de dependientes.
-using CellId = std::size_t;
 
 // Lista enlazada con los dependientes de una celda.
-using DependentList = LinkedList<LinkedListAscTraits<CellId>>;
+using DependentList = LinkedList<LinkedListAscTraits<ss_cell_id>>;
 
 // Resultado de evaluar una celda.
 struct CellValue {
     bool        ok = true;
-    double      number = 0;
-    std::string code;       // si !ok: "#ERROR", "#DIV/0", "#CICLO", "#VALOR", "#REF"
-    std::string message;    // si !ok: explicacion larga
+    ss_number      number = 0;
+    ss_string code;       // si !ok: "#ERROR", "#DIV/0", "#CICLO", "#VALOR", "#REF"
+    ss_string message;    // si !ok: explicacion larga
 };
 
 struct Cell {
-    std::string     raw;                    // lo que escribio el usuario
+    ss_string     raw;                    // lo que escribio el usuario
     ExpressionTree* formula    = nullptr;   // nullptr salvo que raw sea una formula valida
-    std::string     parseError;             // error de sintaxis (si hubo)
-    std::string     parseCode;
+    ss_string     parseError;             // error de sintaxis (si hubo)
+    ss_string     parseCode;
 
     // Ultimo valor calculado. Solo se recalcula cuando cambia esta celda o
     // alguna de las que usa (ver Spreadsheet::Recalculate); imprimir la hoja
@@ -62,7 +63,7 @@ struct Cell {
         formula = nullptr;
     }
 
-    bool hasDependent(CellId id) const {
+    bool hasDependent(ss_cell_id id) const {
         if (!dependents) return false;
         for (auto &node : *dependents)
             if (node.getValue() == id) return true;
@@ -70,14 +71,14 @@ struct Cell {
     }
 
     // Registra un dependiente (sin repetir: =A1+A1 registra una sola vez).
-    void addDependent(CellId id) {
+    void addDependent(ss_cell_id id) {
         if (!dependents)
             dependents = new DependentList;     // primer dependiente: recien se crea
         if (!hasDependent(id))
             dependents->pushBack(id, 0);
     }
 
-    void removeDependent(CellId id) {
+    void removeDependent(ss_cell_id id) {
         if (!hasDependent(id)) return;          // remove() exige que exista
         dependents->remove(id, 0);
         if (dependents->size() == 0) {          // ultimo dependiente: vuelve a nullptr
@@ -95,7 +96,7 @@ struct Cell {
     bool unused()    const { return empty() && !dependents; }
 };
 
-template <std::size_t ROWS = 10, std::size_t COLS = 10>
+template <ss_index ROWS = 10, ss_index COLS = 10>
 class Spreadsheet {
     static_assert(COLS <= 26, "Por ahora las columnas van de A a Z");
 
@@ -105,7 +106,7 @@ class Spreadsheet {
     // dependientes. La hoja es duena de sus celdas (new / delete).
     Cell* m_cells[ROWS][COLS] = {};
 
-    std::size_t m_lastRecalculated = 0;
+    ss_index m_lastRecalculated = 0;
 
     // Estado de cada celda durante UNA resolucion (un recalculo).
     enum class State { Pending, Visiting, Done };
@@ -125,59 +126,178 @@ class Spreadsheet {
 public:
     // Cada columna ocupa lo mismo que un tab (8 caracteres): 7 para el
     // contenido y 1 para la linea '|' que la separa de la siguiente.
-    static constexpr int COLUMN_WIDTH = 8;
-    static constexpr int CELL_WIDTH   = COLUMN_WIDTH - 1;
+    static constexpr ss_width COLUMN_WIDTH = 8;
+    static constexpr ss_width CELL_WIDTH   = COLUMN_WIDTH - 1;
 
     Spreadsheet() = default;
 
-    ~Spreadsheet() {
-        for (std::size_t r = 0; r < ROWS; ++r)
-            for (std::size_t c = 0; c < COLS; ++c)
+    ~Spreadsheet() { Clear(); }
+
+    // Borra todas las celdas (con sus formulas y listas): la hoja queda vacia.
+    void Clear() {
+        for (ss_index r = 0; r < ROWS; ++r)
+            for (ss_index c = 0; c < COLS; ++c) {
                 delete m_cells[r][c];       // delete nullptr no hace nada
+                m_cells[r][c] = nullptr;
+            }
+        m_lastRecalculated = 0;
     }
+
+    // Lectura de la hoja (SpreadsheetIO.h): crea todas las celdas con
+    // Assign y recien al final las evalua con RecalculateCells.
+    template <ss_index R, ss_index C>
+    friend ss_istream &operator>>(ss_istream &is, Spreadsheet<R, C> &sheet);
 
     // Copiar la hoja copiaria los punteros: dos hojas borrarian las mismas
     // celdas (doble delete). Se prohibe la copia.
     Spreadsheet(const Spreadsheet&)            = delete;
     Spreadsheet& operator=(const Spreadsheet&) = delete;
 
-    static CellId      IdOf(std::size_t row, std::size_t col) { return row * COLS + col; }
-    static std::size_t RowOf(CellId id)                       { return id / COLS; }
-    static std::size_t ColOf(CellId id)                       { return id % COLS; }
-    static std::string NameOf(CellId id)                      { return Token::CellName(RowOf(id), ColOf(id)); }
+    static ss_cell_id IdOf(ss_index row, ss_index col) { return row * COLS + col; }
+    static ss_index   RowOf(ss_cell_id id)               { return id / COLS; }
+    static ss_index   ColOf(ss_cell_id id)               { return id % COLS; }
+    static ss_string  NameOf(ss_cell_id id)              { return Token::CellName(RowOf(id), ColOf(id)); }
 
     // Convierte "B8" -> (fila=7, col=1). Devuelve false si es invalido.
-    static bool ParseRef(const std::string &ref, std::size_t &row, std::size_t &col) {
-        if (ref.size() < 2 || !std::isalpha((unsigned char)ref[0]))
+    static bool ParseRef(const ss_string &ref, ss_index &row, ss_index &col) {
+        if (ref.size() < 2 || !std::isalpha((ss_uchar)ref[0]))
             return false;
-        int c = std::toupper((unsigned char)ref[0]) - 'A';
-        if (c < 0 || (std::size_t)c >= COLS)
+        // Si la letra es anterior a 'A' la resta da negativo y al pasar a
+        // ss_index (sin signo) queda enorme: tambien la descarta c >= COLS.
+        ss_index c = ss_index(std::toupper((ss_uchar)ref[0]) - 'A');
+        if (c >= COLS)
             return false;
-        std::size_t r = 0;
-        for (std::size_t i = 1; i < ref.size(); ++i) {
-            if (!std::isdigit((unsigned char)ref[i]))
+        ss_index r = 0;
+        for (ss_index i = 1; i < ref.size(); ++i) {
+            if (!std::isdigit((ss_uchar)ref[i]))
                 return false;
             r = r * 10 + (ref[i] - '0');
             if (r > ROWS) return false;
         }
         if (r < 1) return false;
         row = r - 1;
-        col = (std::size_t)c;
+        col = c;
         return true;
     }
 
-    // Guarda el texto en la celda. Si es formula, la parsea en ese momento;
-    // un error de sintaxis no impide guardarla (la celda mostrara #ERROR).
-    // Un valor vacio borra el contenido de la celda.
+    // Guarda el texto en la celda (ver Assign) y recalcula la celda y las
+    // que dependen de ella. Un valor vacio borra el contenido de la celda.
+    bool Set(const ss_string &ref, const ss_string &value) {
+        ss_index r, c;
+        if (!ParseRef(ref, r, c)) return false;
+        Assign(r, c, value);
+        Recalculate(r, c);                              // recalcular solo lo afectado
+        return true;
+    }
+
+    // Recalcula la celda que cambio y SOLO las celdas afectadas por ella
+    // (Affected). Devuelve cuantas celdas se recalcularon.
+    ss_index Recalculate(ss_index row, ss_index col) {
+        std::vector<ss_cell_id> dirty = Affected(row, col);
+        dirty.insert(dirty.begin(), IdOf(row, col));    // la propia celda va primero
+        return RecalculateCells(dirty);
+    }
+
+    // Cuantas celdas recalculo el ultimo cambio (para la demo).
+    ss_index LastRecalculated() const { return m_lastRecalculated; }
+
+    // Celda en (fila, col), o nullptr si no existe.
+    Cell       *Get(ss_index row, ss_index col)       { return m_cells[row][col]; }
+    const Cell *Get(ss_index row, ss_index col) const { return m_cells[row][col]; }
+
+    // Igual, por nombre ("B8"). Tambien nullptr si la referencia es invalida.
+    Cell *Get(const ss_string &ref) {
+        ss_index r, c;
+        if (!ParseRef(ref, r, c)) return nullptr;
+        return m_cells[r][c];
+    }
+
+    // Trazabilidad: todas las celdas afectadas (directa o indirectamente) si
+    // cambia (row, col), en ORDEN DE RECALCULO: cada celda aparece despues de
+    // las celdas de las que depende (orden topologico, por DFS sobre las
+    // listas de dependientes). No incluye a la propia celda. Si hay ciclos el
+    // orden no es topologico (no existe), pero cada celda aparece una vez.
+    std::vector<ss_cell_id> Affected(ss_index row, ss_index col) const {
+        bool visited[ROWS * COLS] = {};
+        std::vector<ss_cell_id> postorder;
+        ss_cell_id start = IdOf(row, col);
+
+        CollectDependents(start, visited, postorder);
+
+        // El DFS deja cada celda despues de todos sus dependientes; al
+        // invertirlo, cada celda queda antes de sus dependientes.
+        std::vector<ss_cell_id> order(postorder.rbegin(), postorder.rend());
+        if (!order.empty() && order.front() == start)
+            order.erase(order.begin());                 // la celda que cambio no se cuenta
+        return order;
+    }
+
+    // Valor guardado de la celda (no recalcula nada). Vacia = 0.
+    CellValue Value(ss_index row, ss_index col) const {
+        const Cell *cell = m_cells[row][col];
+        return cell ? cell->value : CellValue{};
+    }
+
+    // Formato compacto: una linea por fila, con lineas entre columnas.
+    //
+    //    |   A   |   B   |   C   | ...
+    // ---+-------+-------+-------+
+    //  1 | hola ~|       |0.3333 |
+    //  8 |       |    72 |       |
+    //
+    // Imprimir no evalua formulas: solo muestra los valores guardados.
+    void Print(ss_ostream &os = std::cout) const {
+        // Encabezado: la letra centrada sobre el contenido de la columna.
+        os << "   |";
+        for (ss_index c = 0; c < COLS; ++c) {
+            ss_width left = (CELL_WIDTH - 1) / 2;
+            os << ss_string(left, ' ') << ss_char('A' + c)
+               << ss_string(CELL_WIDTH - left - 1, ' ') << '|';
+        }
+        os << '\n';
+
+        // Linea bajo el encabezado
+        os << "---+";
+        for (ss_index c = 0; c < COLS; ++c)
+            os << ss_string(CELL_WIDTH, '-') << '+';
+        os << '\n';
+
+        // Filas
+        for (ss_index r = 0; r < ROWS; ++r) {
+            os << std::setw(2) << (r + 1) << " |";
+            for (ss_index c = 0; c < COLS; ++c)
+                os << Fit(Display(r, c)) << '|';
+            os << '\n';
+        }
+    }
+
+    static ss_string FormatNumber(ss_number v) {
+        ss_stringstream os;
+        os << std::setprecision(6) << v;    // 72 -> "72", 1/3 -> "0.333333"
+        return os.str();
+    }
+
+    // Mensaje de error con una flecha bajo la posicion del problema.
+    static ss_string Describe(const FormulaError &e, const ss_string &formula) {
+        ss_string msg = e.what();
+        if (e.pos != ss_string::npos && e.pos <= formula.size())
+            msg += "\n    " + formula + "\n    " + ss_string(e.pos, ' ') + "^";
+        return msg;
+    }
+
+private:
+    // ---------------------- Manejo de celdas y listas ----------------------
+
+    // Guarda el texto en la celda SIN recalcular nada. Si es formula, la
+    // parsea en ese momento; un error de sintaxis no impide guardarla (la
+    // celda mostrara #ERROR). Un valor vacio borra el contenido de la celda.
     //
     // Mantiene las listas de dependientes:
     //   1. Quita esta celda de las listas de las celdas que usaba su formula
     //      anterior.
     //   2. La agrega a las listas de las celdas que usa su formula nueva.
-    bool Set(const std::string &ref, const std::string &value) {
-        std::size_t r, c;
-        if (!ParseRef(ref, r, c)) return false;
-        CellId id = IdOf(r, c);
+    void Assign(ss_index r, ss_index c, const ss_string &value) {
+        ss_cell_id id = IdOf(r, c);
 
         if (Cell *old = m_cells[r][c])                  // 1. desregistrar la formula anterior
             Unregister(id, *old);
@@ -190,8 +310,7 @@ public:
                 cell->parseCode.clear();
             }
             ReleaseIfUnused(r, c);                      // si nadie la usa, vuelve a nullptr
-            Recalculate(r, c);                          // sus dependientes ahora ven un 0
-            return true;
+            return;
         }
 
         Cell &cell = Ensure(r, c);                      // primera asignacion: recien se crea
@@ -213,29 +332,24 @@ public:
 
         if (cell.formula)                               // 2. registrar la formula nueva
             Register(id, cell);
-
-        Recalculate(r, c);                              // 3. recalcular solo lo afectado
-        return true;
     }
 
-    // Recalcula la celda que cambio y SOLO las celdas afectadas por ella
-    // (Affected). Devuelve cuantas celdas se recalcularon.
+    // Recalcula las celdas de 'dirty' (en ese orden) y guarda sus valores.
+    // Devuelve cuantas celdas se recalcularon.
     //
-    // La resolucion sigue siendo recursiva (asi se detectan los ciclos), pero
-    // solo baja por las celdas sucias: para cualquier otra celda usa el valor
-    // que ya tenia guardado.
-    std::size_t Recalculate(std::size_t row, std::size_t col) {
-        std::vector<CellId> dirty = Affected(row, col);
-        dirty.insert(dirty.begin(), IdOf(row, col));    // la propia celda va primero
-
+    // La resolucion es recursiva (asi se detectan los ciclos), pero solo baja
+    // por las celdas sucias: para cualquier otra celda usa el valor que ya
+    // tenia guardado. Como cada celda sucia resuelve antes las celdas que usa,
+    // el orden de 'dirty' no cambia el resultado.
+    ss_index RecalculateCells(const std::vector<ss_cell_id> &dirty) {
         Resolution res;
-        for (CellId id : dirty)
+        for (ss_cell_id id : dirty)
             res.dirty[RowOf(id)][ColOf(id)] = true;
 
-        for (CellId id : dirty)                         // orden de recalculo
+        for (ss_cell_id id : dirty)
             Resolve(RowOf(id), ColOf(id), res);
 
-        for (CellId id : dirty)                         // se guardan los valores nuevos
+        for (ss_cell_id id : dirty)                     // se guardan los valores nuevos
             if (Cell *cell = m_cells[RowOf(id)][ColOf(id)])
                 cell->value = res.value[RowOf(id)][ColOf(id)];
 
@@ -243,105 +357,15 @@ public:
         return dirty.size();
     }
 
-    // Cuantas celdas recalculo el ultimo cambio (para la demo).
-    std::size_t LastRecalculated() const { return m_lastRecalculated; }
-
-    // Celda en (fila, col), o nullptr si no existe.
-    Cell       *Get(std::size_t row, std::size_t col)       { return m_cells[row][col]; }
-    const Cell *Get(std::size_t row, std::size_t col) const { return m_cells[row][col]; }
-
-    // Igual, por nombre ("B8"). Tambien nullptr si la referencia es invalida.
-    Cell *Get(const std::string &ref) {
-        std::size_t r, c;
-        if (!ParseRef(ref, r, c)) return nullptr;
-        return m_cells[r][c];
-    }
-
-    // Trazabilidad: todas las celdas afectadas (directa o indirectamente) si
-    // cambia (row, col), en ORDEN DE RECALCULO: cada celda aparece despues de
-    // las celdas de las que depende (orden topologico, por DFS sobre las
-    // listas de dependientes). No incluye a la propia celda. Si hay ciclos el
-    // orden no es topologico (no existe), pero cada celda aparece una vez.
-    std::vector<CellId> Affected(std::size_t row, std::size_t col) const {
-        bool visited[ROWS * COLS] = {};
-        std::vector<CellId> postorder;
-        CellId start = IdOf(row, col);
-
-        CollectDependents(start, visited, postorder);
-
-        // El DFS deja cada celda despues de todos sus dependientes; al
-        // invertirlo, cada celda queda antes de sus dependientes.
-        std::vector<CellId> order(postorder.rbegin(), postorder.rend());
-        if (!order.empty() && order.front() == start)
-            order.erase(order.begin());                 // la celda que cambio no se cuenta
-        return order;
-    }
-
-    // Valor guardado de la celda (no recalcula nada). Vacia = 0.
-    CellValue Value(std::size_t row, std::size_t col) const {
-        const Cell *cell = m_cells[row][col];
-        return cell ? cell->value : CellValue{};
-    }
-
-    // Formato compacto: una linea por fila, con lineas entre columnas.
-    //
-    //    |   A   |   B   |   C   | ...
-    // ---+-------+-------+-------+
-    //  1 | hola ~|       |0.3333 |
-    //  8 |       |    72 |       |
-    //
-    // Imprimir no evalua formulas: solo muestra los valores guardados.
-    void Print(std::ostream &os = std::cout) const {
-        // Encabezado: la letra centrada sobre el contenido de la columna.
-        os << "   |";
-        for (std::size_t c = 0; c < COLS; ++c) {
-            int left = (CELL_WIDTH - 1) / 2;
-            os << std::string(left, ' ') << char('A' + c)
-               << std::string(CELL_WIDTH - left - 1, ' ') << '|';
-        }
-        os << '\n';
-
-        // Linea bajo el encabezado
-        os << "---+";
-        for (std::size_t c = 0; c < COLS; ++c)
-            os << std::string(CELL_WIDTH, '-') << '+';
-        os << '\n';
-
-        // Filas
-        for (std::size_t r = 0; r < ROWS; ++r) {
-            os << std::setw(2) << (r + 1) << " |";
-            for (std::size_t c = 0; c < COLS; ++c)
-                os << Fit(Display(r, c)) << '|';
-            os << '\n';
-        }
-    }
-
-    static std::string FormatNumber(double v) {
-        std::ostringstream os;
-        os << std::setprecision(6) << v;    // 72 -> "72", 1/3 -> "0.333333"
-        return os.str();
-    }
-
-    // Mensaje de error con una flecha bajo la posicion del problema.
-    static std::string Describe(const FormulaError &e, const std::string &formula) {
-        std::string msg = e.what();
-        if (e.pos != std::string::npos && e.pos <= formula.size())
-            msg += "\n    " + formula + "\n    " + std::string(e.pos, ' ') + "^";
-        return msg;
-    }
-
-private:
-    // ---------------------- Manejo de celdas y listas ----------------------
-
     // Devuelve la celda, creandola si todavia era nullptr.
-    Cell &Ensure(std::size_t r, std::size_t c) {
+    Cell &Ensure(ss_index r, ss_index c) {
         if (!m_cells[r][c])
             m_cells[r][c] = new Cell;
         return *m_cells[r][c];
     }
 
     // Si la celda ya no tiene contenido ni dependientes, se borra.
-    void ReleaseIfUnused(std::size_t r, std::size_t c) {
+    void ReleaseIfUnused(ss_index r, ss_index c) {
         if (m_cells[r][c] && m_cells[r][c]->unused()) {
             delete m_cells[r][c];
             m_cells[r][c] = nullptr;
@@ -350,14 +374,14 @@ private:
 
     // Agrega 'id' a la lista de dependientes de cada celda que usa su formula.
     // Las referencias fuera de la hoja se ignoran (al evaluar dan #REF).
-    void Register(CellId id, Cell &cell) {
+    void Register(ss_cell_id id, Cell &cell) {
         for (auto &[r, c] : cell.formula->references())
             if (r < ROWS && c < COLS)
                 Ensure(r, c).addDependent(id);
     }
 
     // Quita 'id' de las listas de las celdas que usaba su formula.
-    void Unregister(CellId id, Cell &cell) {
+    void Unregister(ss_cell_id id, Cell &cell) {
         if (!cell.formula) return;
         for (auto &[r, c] : cell.formula->references()) {
             if (r >= ROWS || c >= COLS || !m_cells[r][c]) continue;
@@ -370,7 +394,7 @@ private:
     // DFS sobre las listas de dependientes. Cada celda entra a 'postorder'
     // despues de todos sus dependientes. 'visited' evita repetir celdas y
     // evita recorrer un ciclo infinitamente.
-    void CollectDependents(CellId id, bool (&visited)[ROWS * COLS], std::vector<CellId> &postorder) const {
+    void CollectDependents(ss_cell_id id, bool (&visited)[ROWS * COLS], std::vector<ss_cell_id> &postorder) const {
         visited[id] = true;
         const Cell *cell = m_cells[RowOf(id)][ColOf(id)];
         if (cell && cell->dependents)
@@ -382,7 +406,7 @@ private:
 
     // ------------------------------ Evaluacion -----------------------------
 
-    static CellValue Fail(const std::string &code, const std::string &message) {
+    static CellValue Fail(const ss_string &code, const ss_string &message) {
         CellValue v;
         v.ok = false;
         v.code = code;
@@ -395,7 +419,7 @@ private:
     //   Done     -> ya se recalculo en esta resolucion: se devuelve lo nuevo.
     //   Visiting -> se volvio a una celda de la cadena actual: CICLO.
     //   Pending  -> se recalcula (resolviendo antes las celdas que usa).
-    CellValue Resolve(std::size_t row, std::size_t col, Resolution &res) const {
+    CellValue Resolve(ss_index row, ss_index col, Resolution &res) const {
         if (!res.dirty[row][col])
             return Value(row, col);
 
@@ -404,7 +428,7 @@ private:
         if (state == State::Done)
             return res.value[row][col];
 
-        std::string name = Token::CellName(row, col);
+        ss_string name = Token::CellName(row, col);
         if (state == State::Visiting)
             return Fail("#CICLO", "Referencia circular que pasa por " + name);
 
@@ -415,9 +439,9 @@ private:
         return result;
     }
 
-    CellValue Compute(std::size_t row, std::size_t col, Resolution &res) const {
+    CellValue Compute(ss_index row, ss_index col, Resolution &res) const {
         const Cell *cell = m_cells[row][col];
-        std::string name = Token::CellName(row, col);
+        ss_string name = Token::CellName(row, col);
 
         if (!cell || cell->empty()) return CellValue{};          // vacia = 0
 
@@ -435,19 +459,19 @@ private:
 
         try {
             CellValue v;
-            v.number = cell->formula->evaluate([&](std::size_t r, std::size_t c) {
+            v.number = cell->formula->evaluate([&](ss_index r, ss_index c) {
                 if (r >= ROWS || c >= COLS)
                     throw FormulaError(Token::CellName(r, c) + " esta fuera de la hoja",
-                                       std::string::npos, "#REF");
+                                       ss_string::npos, "#REF");
                 CellValue dep = Resolve(r, c, res);
                 if (!dep.ok)    // el error de una dependencia se propaga
-                    throw FormulaError(dep.message, std::string::npos, dep.code);
+                    throw FormulaError(dep.message, ss_string::npos, dep.code);
                 return dep.number;
             });
             return v;
         } catch (const FormulaError &e) {
-            return Fail(e.code, e.pos == std::string::npos
-                                    ? std::string(e.what())
+            return Fail(e.code, e.pos == ss_string::npos
+                                    ? ss_string(e.what())
                                     : name + ": " + Describe(e, cell->raw));
         }
     }
@@ -455,7 +479,7 @@ private:
     // ------------------------------ Impresion ------------------------------
 
     // Lo que se ve dentro de la celda (a partir del valor guardado).
-    std::string Display(std::size_t r, std::size_t c) const {
+    ss_string Display(ss_index r, ss_index c) const {
         const Cell *cell = m_cells[r][c];
         if (!cell || cell->empty())
             return "";
@@ -467,35 +491,35 @@ private:
 
     // De los 7 caracteres de la celda, 1 queda como margen para que el valor
     // no quede pegado a la linea '|' (si no, parece de la columna vecina).
-    static constexpr int CONTENT_WIDTH = CELL_WIDTH - 1;
+    static constexpr ss_width CONTENT_WIDTH = CELL_WIDTH - 1;
 
     // Numero que entra en la celda: reduce decimales hasta que quepa
     // (1/3 -> "0.3333"). Si ni asi entra, muestra "######" como Excel.
-    static std::string FitNumber(double v) {
-        for (int precision = 6; precision >= 1; --precision) {
-            std::ostringstream os;
+    static ss_string FitNumber(ss_number v) {
+        for (ss_width precision = 6; precision >= 1; --precision) {
+            ss_stringstream os;
             os << std::setprecision(precision) << v;
-            if ((int)os.str().size() <= CONTENT_WIDTH)
+            if ((ss_width)os.str().size() <= CONTENT_WIDTH)
                 return os.str();
         }
-        return std::string(CONTENT_WIDTH, '#');
+        return ss_string(CONTENT_WIDTH, '#');
     }
 
     // Ajusta el texto a la celda: numeros a la derecha (margen a la derecha),
     // texto a la izquierda (margen a la izquierda); si no entra, se corta con '~'.
     //   "|     72 |"   "| hola  |"
-    static std::string Fit(const std::string &s) {
-        std::string text = (int)s.size() > CONTENT_WIDTH
+    static ss_string Fit(const ss_string &s) {
+        ss_string text = (ss_width)s.size() > CONTENT_WIDTH
                                ? s.substr(0, CONTENT_WIDTH - 1) + "~"
                                : s;
-        std::string pad(CONTENT_WIDTH - text.size(), ' ');
+        ss_string pad(CONTENT_WIDTH - text.size(), ' ');
         return IsNumber(text) ? pad + text + " " : " " + text + pad;
     }
 
-    static bool IsNumber(const std::string &s) {
+    static bool IsNumber(const ss_string &s) {
         if (s.empty()) return false;
         try {
-            std::size_t pos;
+            ss_index pos;
             std::stod(s, &pos);
             return pos == s.size();
         } catch (...) {

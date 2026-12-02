@@ -9,8 +9,9 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../Trees/BinaryTree.h"
+#include "../Trees/Binary Trees/BinaryTree.h"
 #include "../../IO/NodeIO.h"
+#include "../../../types.h"
 
 // ---------------------------------------------------------------------------
 // Arbol de expresion para las formulas de la hoja de calculo.
@@ -38,10 +39,10 @@
 //   pos  : posicion en el texto de la formula (npos si no aplica).
 //   code : texto corto que se muestra dentro de la celda (#ERROR, #DIV/0 ...).
 struct FormulaError : std::runtime_error {
-    std::size_t pos;
-    std::string code;
-    FormulaError(const std::string& msg, std::size_t p = std::string::npos,
-                 const std::string& c = "#ERROR")
+    ss_index pos;
+    ss_string code;
+    FormulaError(const ss_string& msg, ss_index p = ss_string::npos,
+                 const ss_string& c = "#ERROR")
         : std::runtime_error(msg), pos(p), code(c) {}
 };
 
@@ -57,9 +58,9 @@ struct FormulaError : std::runtime_error {
 // simbolo y su indice en el enum, y se ubica en la regla de la gramatica que
 // le corresponda segun su precedencia.
 
-using BinaryOperation = double (*)(double, double);
+using BinaryOperation = ss_number (*)(ss_number, ss_number);
 
-enum OpIndex : std::size_t {
+enum OpIndex : ss_index {
     OP_ADD = 0,
     OP_SUB = 1,
     OP_MUL = 2,
@@ -67,20 +68,20 @@ enum OpIndex : std::size_t {
     OP_COUNT            // cantidad de operaciones (tamaño de las tablas)
 };
 
-double OpAdd(double a, double b) { return a + b; }
-double OpSub(double a, double b) { return a - b; }
-double OpMul(double a, double b) { return a * b; }
-double OpDiv(double a, double b) {
-    if (b == 0) throw FormulaError("Division entre cero", std::string::npos, "#DIV/0");
+ss_number OpAdd(ss_number a, ss_number b) { return a + b; }
+ss_number OpSub(ss_number a, ss_number b) { return a - b; }
+ss_number OpMul(ss_number a, ss_number b) { return a * b; }
+ss_number OpDiv(ss_number a, ss_number b) {
+    if (b == 0) throw FormulaError("Division entre cero", ss_string::npos, "#DIV/0");
     return a / b;
 }
 
 constexpr BinaryOperation Operations[OP_COUNT] = { OpAdd, OpSub, OpMul, OpDiv };
-constexpr char            OpSymbols [OP_COUNT] = { '+',   '-',   '*',   '/'   };
+constexpr ss_char            OpSymbols [OP_COUNT] = { '+',   '-',   '*',   '/'   };
 
 // Simbolo -> indice en la tabla (OP_COUNT si no es un operador).
-std::size_t OpIndexOf(char symbol) {
-    for (std::size_t i = 0; i < OP_COUNT; ++i)
+ss_index OpIndexOf(ss_char symbol) {
+    for (ss_index i = 0; i < OP_COUNT; ++i)
         if (OpSymbols[i] == symbol) return i;
     return OP_COUNT;
 }
@@ -91,32 +92,32 @@ struct Token {
     enum class Kind { Number, CellRef, BinaryOp, Negate };
 
     Kind        kind   = Kind::Number;
-    double      number = 0;     // Kind::Number
-    std::size_t op     = 0;     // Kind::BinaryOp: indice en Operations[] (OP_ADD, OP_SUB ...)
-    std::size_t row    = 0;     // Kind::CellRef (base 0)
-    std::size_t col    = 0;     // Kind::CellRef (base 0)
+    ss_number      number = 0;     // Kind::Number
+    ss_index op     = 0;     // Kind::BinaryOp: indice en Operations[] (OP_ADD, OP_SUB ...)
+    ss_index row    = 0;     // Kind::CellRef (base 0)
+    ss_index col    = 0;     // Kind::CellRef (base 0)
 
-    static Token Num(double v)                      { Token t; t.kind = Kind::Number;   t.number = v;        return t; }
-    static Token Cell(std::size_t r, std::size_t c) { Token t; t.kind = Kind::CellRef;  t.row = r; t.col = c; return t; }
-    static Token Op(std::size_t index)              { Token t; t.kind = Kind::BinaryOp; t.op = index;        return t; }
+    static Token Num(ss_number v)                      { Token t; t.kind = Kind::Number;   t.number = v;        return t; }
+    static Token Cell(ss_index r, ss_index c) { Token t; t.kind = Kind::CellRef;  t.row = r; t.col = c; return t; }
+    static Token Op(ss_index index)              { Token t; t.kind = Kind::BinaryOp; t.op = index;        return t; }
     static Token Neg()                              { Token t; t.kind = Kind::Negate;                        return t; }
 
-    char symbol() const { return OpSymbols[op]; }
+    ss_char symbol() const { return OpSymbols[op]; }
 
     // "B8" a partir de (fila 7, col 1)
-    static std::string CellName(std::size_t r, std::size_t c) {
-        return std::string(1, char('A' + c)) + std::to_string(r + 1);
+    static ss_string CellName(ss_index r, ss_index c) {
+        return ss_string(1, ss_char('A' + c)) + std::to_string(r + 1);
     }
 
-    std::string toString() const {
+    ss_string toString() const {
         switch (kind) {
             case Kind::Number: {
-                std::ostringstream os;
+                ss_stringstream os;
                 os << number;   // 72 -> "72", 2.5 -> "2.5"
                 return os.str();
             }
             case Kind::CellRef:  return CellName(row, col);
-            case Kind::BinaryOp: return std::string(1, symbol()) + "[" + std::to_string(op) + "]";  // "+[0]"
+            case Kind::BinaryOp: return ss_string(1, symbol()) + "[" + std::to_string(op) + "]";  // "+[0]"
             case Kind::Negate:   return "neg";
         }
         return "?";
@@ -138,7 +139,7 @@ public:
     using Node       = typename Parent::Node;           // BinaryTreeNode<Token>
 
     // Devuelve el valor de la celda (fila, col). Puede lanzar FormulaError.
-    using CellLookup = std::function<double(std::size_t, std::size_t)>;
+    using CellLookup = std::function<ss_number(ss_index, ss_index)>;
 
 protected:
 
@@ -156,12 +157,12 @@ protected:
 public:
 
     ExpressionTree() = default;
-    explicit ExpressionTree(const std::string& formula) { parse(formula); }
+    explicit ExpressionTree(const ss_string& formula) { parse(formula); }
     ExpressionTree(const ExpressionTree& another) : Parent(another) {}
 
     // Construye el arbol a partir del texto (con o sin '=' inicial).
     // Si hay error de sintaxis lanza FormulaError y el arbol queda vacio.
-    void parse(const std::string& formula) {
+    void parse(const ss_string& formula) {
         std::scoped_lock lock(m_mutex);
         this->internalClear();
 
@@ -172,11 +173,11 @@ public:
     // Evalua recorriendo el arbol en POSTORDEN: cada nodo se visita despues
     // de sus hijos, asi que sus operandos ya estan en la pila (igual que
     // evaluar notacion polaca inversa).
-    double evaluate(const CellLookup& lookup) {
+    ss_number evaluate(const CellLookup& lookup) {
         if (!m_pRoot)
             throw FormulaError("Formula vacia");
 
-        Vector<double> stack;
+        Vector<ss_number> stack;
         auto pop = [&]() { return stack.pop_back().getValue(); };
 
         for (auto&& node : this->postOrder()) {
@@ -186,14 +187,14 @@ public:
                 case Token::Kind::CellRef: stack.pushBack(lookup(t.row, t.col), 0); break;
                 case Token::Kind::Negate:  stack.pushBack(-pop(), 0);               break;
                 case Token::Kind::BinaryOp: {
-                    double b = pop();       // derecho (se apilo al final)
-                    double a = pop();       // izquierdo
+                    ss_number b = pop();       // derecho (se apilo al final)
+                    ss_number a = pop();       // izquierdo
                     try {
                         // Despacho por indice: el nodo guarda que funcion aplicar.
                         stack.pushBack(Operations[t.op](a, b), 0);
                     } catch (FormulaError& e) {
-                        if (e.pos == std::string::npos)
-                            e.pos = std::size_t(node.getRef());   // ubica el error en el operador
+                        if (e.pos == ss_string::npos)
+                            e.pos = ss_index(node.getRef());   // ubica el error en el operador
                         throw;
                     }
                     break;
@@ -205,8 +206,8 @@ public:
 
     // Celdas que aparecen en la formula (con repeticiones), en preorden.
     // Es lo que se usara para armar las listas de dependencias.
-    std::vector<std::pair<std::size_t, std::size_t>> references() {
-        std::vector<std::pair<std::size_t, std::size_t>> refs;
+    std::vector<std::pair<ss_index, ss_index>> references() {
+        std::vector<std::pair<ss_index, ss_index>> refs;
         for (auto&& node : this->preOrder())
             if (node.getValue().kind == Token::Kind::CellRef)
                 refs.emplace_back(node.getValue().row, node.getValue().col);
@@ -215,11 +216,11 @@ public:
 
     // Reconstruye la formula en infijo con todos los parentesis, recorriendo
     // en INORDEN (izquierdo, raiz, derecho). Util para ver como se agrupo.
-    std::string toInfix() const { return infix(m_pRoot); }
+    ss_string toInfix() const { return infix(m_pRoot); }
 
 private:
 
-    static std::string infix(const Node* n) {
+    static ss_string infix(const Node* n) {
         if (!n) return "";
         const Token& t = n->getValue();
         switch (t.kind) {
@@ -245,11 +246,11 @@ private:
     // se evalua antes.
     // ------------------------------------------------------------------
     class Parser {
-        const std::string& m_text;
-        std::size_t        m_pos = 0;
+        const ss_string& m_text;
+        ss_index        m_pos = 0;
 
     public:
-        explicit Parser(const std::string& text) : m_text(text) {}
+        explicit Parser(const ss_string& text) : m_text(text) {}
 
         Node* parseFormula() {
             skipSpaces();
@@ -262,20 +263,20 @@ private:
             skipSpaces();
             if (!atEnd()) {
                 destroy(root);
-                throw FormulaError(std::string("Caracter inesperado '") + peek() + "'", m_pos);
+                throw FormulaError(ss_string("Caracter inesperado '") + peek() + "'", m_pos);
             }
             return root;
         }
 
     private:
         bool atEnd() const { return m_pos >= m_text.size(); }
-        char peek()  const { return atEnd() ? '\0' : m_text[m_pos]; }
+        ss_char peek()  const { return atEnd() ? '\0' : m_text[m_pos]; }
 
         void skipSpaces() {
-            while (!atEnd() && std::isspace((unsigned char)m_text[m_pos])) ++m_pos;
+            while (!atEnd() && std::isspace((ss_uchar)m_text[m_pos])) ++m_pos;
         }
 
-        static Node* makeNode(const Token& t, std::size_t pos, Node* left = nullptr, Node* right = nullptr) {
+        static Node* makeNode(const Token& t, ss_index pos, Node* left = nullptr, Node* right = nullptr) {
             Node* n = new Node(t, Ref(pos));
             n->setLeft(left);
             n->setRight(right);
@@ -301,13 +302,13 @@ private:
         // una de las dos operaciones permitidas en ese nivel de precedencia.
         // El simbolo leido se traduce a su indice en Operations[] y ese
         // indice es lo que se guarda en el nodo.
-        Node* parseBinaryLevel(Node* (Parser::*operand)(), std::size_t opA, std::size_t opB) {
+        Node* parseBinaryLevel(Node* (Parser::*operand)(), ss_index opA, ss_index opB) {
             Node* left = (this->*operand)();
             while (true) {
                 skipSpaces();
-                std::size_t index = OpIndexOf(peek());
+                ss_index index = OpIndexOf(peek());
                 if (index != opA && index != opB) return left;
-                std::size_t opPos = m_pos++;
+                ss_index opPos = m_pos++;
                 Node* right = parseOrFree(operand, left);
                 left = makeNode(Token::Op(index), opPos, left, right);  // (left op right)
             }
@@ -323,7 +324,7 @@ private:
         Node* parseUnary() {
             skipSpaces();
             if (peek() == '-') {
-                std::size_t opPos = m_pos++;
+                ss_index opPos = m_pos++;
                 return makeNode(Token::Neg(), opPos, parseUnary());
             }
             if (peek() == '+') {            // '+' unario: no hace nada
@@ -336,8 +337,8 @@ private:
         // primary := NUMERO | CELDA | '(' expr ')'
         Node* parsePrimary() {
             skipSpaces();
-            std::size_t start = m_pos;
-            char c = peek();
+            ss_index start = m_pos;
+            ss_char c = peek();
 
             if (atEnd())
                 throw FormulaError("Falta un operando al final", m_pos);
@@ -354,36 +355,36 @@ private:
                 return inner;   // los parentesis solo agrupan: no generan nodo
             }
 
-            if (std::isdigit((unsigned char)c) || c == '.')
+            if (std::isdigit((ss_uchar)c) || c == '.')
                 return makeNode(Token::Num(readNumber()), start);
 
-            if (std::isalpha((unsigned char)c))
+            if (std::isalpha((ss_uchar)c))
                 return readCell(start);
 
-            throw FormulaError(std::string("Caracter inesperado '") + c + "'", m_pos);
+            throw FormulaError(ss_string("Caracter inesperado '") + c + "'", m_pos);
         }
 
-        double readNumber() {
-            std::size_t start = m_pos;
+        ss_number readNumber() {
+            ss_index start = m_pos;
             bool dot = false;
-            while (!atEnd() && (std::isdigit((unsigned char)peek()) || (peek() == '.' && !dot))) {
+            while (!atEnd() && (std::isdigit((ss_uchar)peek()) || (peek() == '.' && !dot))) {
                 if (peek() == '.') dot = true;
                 ++m_pos;
             }
-            std::string s = m_text.substr(start, m_pos - start);
+            ss_string s = m_text.substr(start, m_pos - start);
             if (s == ".") throw FormulaError("Numero invalido", start);
             return std::stod(s);
         }
 
         // CELDA := LETRA DIGITO+    (A1, b8, J10 ...)
-        Node* readCell(std::size_t start) {
-            std::size_t col = std::toupper((unsigned char)peek()) - 'A';
+        Node* readCell(ss_index start) {
+            ss_index col = std::toupper((ss_uchar)peek()) - 'A';
             ++m_pos;
-            if (!std::isdigit((unsigned char)peek()))
+            if (!std::isdigit((ss_uchar)peek()))
                 throw FormulaError("Referencia invalida: se esperaba un numero de fila", m_pos);
 
-            std::size_t row = 0;
-            while (std::isdigit((unsigned char)peek())) {
+            ss_index row = 0;
+            while (std::isdigit((ss_uchar)peek())) {
                 row = row * 10 + (peek() - '0');
                 ++m_pos;
                 if (row > 1000000) throw FormulaError("Fila demasiado grande", start);

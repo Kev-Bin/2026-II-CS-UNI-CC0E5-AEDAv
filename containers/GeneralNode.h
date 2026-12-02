@@ -31,7 +31,11 @@ public:
     GeneralNode()   = default; // requerido por resize(): new Node[new_cap]
     GeneralNode(const T& value, Reference ref) : m_value(value), m_ref(ref) {}
     GeneralNode(const GeneralNode& another) : m_value(another.m_value), m_ref(another.m_ref) {}
+    GeneralNode(GeneralNode&& another) = default;
     ~GeneralNode()  = default;
+
+    GeneralNode& operator=(const GeneralNode& another) = default;
+    GeneralNode& operator=(GeneralNode&& another)      = default;
 
     value_type&         getValue()          { return m_value; }
     const value_type&   getValue() const    { return m_value; }

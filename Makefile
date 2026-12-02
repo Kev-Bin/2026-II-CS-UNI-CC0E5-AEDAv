@@ -24,8 +24,10 @@ run: all
 # Hoja de calculo interactiva (ejecutable aparte)
 SHEET_DEPS := sheet.cpp \
               containers/containers/Spreadsheet/Spreadsheet.h \
+              containers/containers/Spreadsheet/SpreadsheetIO.h \
               containers/containers/Spreadsheet/ExpressionTree.h \
-              containers/containers/Trees/BinaryTree.h \
+              types.h \
+              containers/containers/Trees/Binary\ Trees/BinaryTree.h \
               containers/containers/Lists/linkedlist.h
 
 sheet: sheet$(EXE)
