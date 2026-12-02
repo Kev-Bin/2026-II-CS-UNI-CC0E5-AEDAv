@@ -1,7 +1,6 @@
 #ifndef __BTREEPAGE_H__
 #define __BTREEPAGE_H__
 
-#include <cstddef>
 #include <type_traits>
 #include <utility>
 #include "../../../Container.h"
