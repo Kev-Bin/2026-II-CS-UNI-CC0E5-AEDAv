@@ -1,5 +1,5 @@
 // Demo de HashTable: OrderedSuite mas las pruebas propias de un diccionario
-// (clave duplicada, contains/at/operator[], remove por clave).
+// (clave duplicada, contains/find/operator[], remove por clave).
 
 #include "Demos.h"
 #include "Suites.h"
@@ -7,8 +7,8 @@
 
 namespace {
 
-using AscTable  = HashTable<TX, Ref, HashTableAscTraits<TX, Ref>>;
-using DescTable = HashTable<TX, Ref, HashTableDescTraits<TX, Ref>>;
+using AscTable  = HashTable<TX, HashTableAscTraits<TX>>;
+using DescTable = HashTable<TX, HashTableDescTraits<TX>>;
 
 void TestHashTableDictionary(AscTable& table) {
     PrintIterated("Claves en orden (inOrder)", table.inOrder());
@@ -17,19 +17,14 @@ void TestHashTableDictionary(AscTable& table) {
     table.push(8, 99);
     Show("push(8, 99)", table);
 
-    Section("PRUEBAS DE contains / at / operator[]");
+    Section("PRUEBAS DE contains / find / operator[]");
     cout << "contains(6):  " << table.contains(6)  << endl;
     cout << "contains(42): " << table.contains(42) << endl;
-    cout << "at(10):       " << table.at(10)       << endl;
-
-    try {
-        table.at(42);
-    } catch (const out_of_range& e) {
-        cout << "at(42):       excepcion -> " << e.what() << endl;
-    }
+    cout << "*find(10):    " << *table.find(10)    << endl;
+    cout << "find(42):     " << (table.find(42) ? "encontrada" : "nullptr") << endl;
 
     table[6] += 10;
-    cout << "table[6] += 10 -> at(6) = " << table.at(6) << endl;
+    cout << "table[6] += 10 -> *find(6) = " << *table.find(6) << endl;
 
     table[42] = 52;   // clave nueva: operator[] la inserta
     Show("table[42] = 52", table);

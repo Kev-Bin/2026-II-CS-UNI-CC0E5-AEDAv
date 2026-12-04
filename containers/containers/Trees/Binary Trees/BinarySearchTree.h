@@ -68,7 +68,20 @@ protected:
             pred->setRight(toDelete->getRight());
             root = pred;
         }
+
+        // El nodo es dueno de sus hijos: desengancharlos antes de borrarlo.
+        toDelete->setLeft(nullptr);
+        toDelete->setRight(nullptr);
         delete toDelete;
+    }
+
+    Node* internalFind(const value_type& value) const {
+        Node* curr = m_pRoot;
+
+        while (curr && curr->getValue() != value)
+            curr = m_comp(value, curr->getValue()) ? curr->getLeft() : curr->getRight();
+
+        return curr;
     }
 
     Node* extractMax(Node*& root) {
@@ -90,9 +103,25 @@ public:
 
     BinarySearchTree(BinarySearchTree&& another) : Parent(std::move(another)) {}
 
+    BinarySearchTree& operator=(const BinarySearchTree& another) {
+        this->copy(another);
+        return *this;
+    }
+
     BinarySearchTree(std::initializer_list<std::pair<value_type, Ref>> values) {
         for (const auto& [value, ref] : values)
             this->push(value, ref);
+    }
+
+    // Primer nodo con ese valor en el camino desde la raiz, o nullptr.
+    Node* find(const value_type& value) {
+        std::scoped_lock lock(m_mutex);
+        return internalFind(value);
+    }
+
+    const Node* find(const value_type& value) const {
+        std::scoped_lock lock(m_mutex);
+        return internalFind(value);
     }
 };
 

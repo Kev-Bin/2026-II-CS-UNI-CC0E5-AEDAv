@@ -6,12 +6,12 @@
 #include "../../vector.h"
 #include "../../../../types.h"
 
-template <typename T, typename R = Ref, typename Derived = void>
-class BinaryTreeNode : public GeneralNode<T, R> {
+template <typename T, typename Derived = void>
+class BinaryTreeNode : public GeneralNode<T> {
 
 public:
 
-    using Parent        = GeneralNode<T, R>;
+    using Parent        = GeneralNode<T>;
     using MySelf        = std::conditional_t<std::is_void_v<Derived>, BinaryTreeNode, Derived>;
     using value_type    = Parent::value_type;
     
@@ -23,6 +23,9 @@ protected:
 
 public:
 
+    // El nodo es dueno de sus hijos (igual que BTreePage con sus paginas):
+    // copiar duplica el subarbol y destruir libera el subarbol. Para borrar
+    // un solo nodo, desenganchar antes sus hijos (setLeft/setRight(nullptr)).
     BinaryTreeNode(const BinaryTreeNode& another) : Parent(another) {
         if (another.getLeft())
             m_pChild[0] = new MySelf(*another.getLeft());
@@ -31,7 +34,20 @@ public:
             m_pChild[1] = new MySelf(*another.getRight());
     }
 
-    virtual ~BinaryTreeNode() = default;
+    BinaryTreeNode(BinaryTreeNode&& another) : Parent(std::move(another)) {
+        std::swap(m_pChild, another.m_pChild);
+    }
+
+    BinaryTreeNode& operator=(BinaryTreeNode another) {
+        Parent::operator=(std::move(another));
+        std::swap(m_pChild, another.m_pChild);
+        return *this;
+    }
+
+    virtual ~BinaryTreeNode() {
+        delete m_pChild[0];
+        delete m_pChild[1];
+    }
 
     bool            hasLeft() const  { return m_pChild[0] != nullptr; }
     bool            hasRight() const { return m_pChild[1] != nullptr; }
@@ -239,6 +255,12 @@ struct BinaryTreeTraits {
     using Compare                   = typename CompareTraits::Compare;
     using Node                      = NodeT;
 
+    // Recorrido por defecto (foreach, ApplyFunction, FirstThat, write/<<):
+    // PREORDEN, a proposito. write() persiste en este orden y leer el archivo
+    // con push() reconstruye exactamente la misma forma del arbol; con
+    // inorden un BST leido quedaria degenerado (una cadena). Para recorrer
+    // las claves ordenadas usar inOrder() / rInOrder().
+    // Nota: BTree no sigue esta regla; su unico iterador es inorden.
     using ForwardIterator           = BTPreorderIterator<Node>;
     using ConstForwardIterator      = BTPreorderIterator<Node, true>;
 
@@ -301,16 +323,16 @@ protected:
 
     Node* m_pRoot = nullptr;
 
+    // La raiz es duena de todo el arbol: borrarla libera cada nodo.
     void internalClear() override {
-        this->ApplyFunction([](Node& node) { delete &node; });
+        delete m_pRoot;
         m_pRoot = nullptr;
     }
 
-    Parent& internalCopy(const BinaryTree& another) override { 
-        Parent::internalCopy(another);
-        
+    Parent& internalCopy(const BinaryTree& another) override {
+        Parent::internalCopy(another);   // ya llama a internalClear()
+
         if (this != &another) {
-            internalClear();
             m_pRoot = another.m_pRoot ? new Node(*another.m_pRoot) : nullptr;
         }
         
@@ -355,6 +377,13 @@ public:
 
         m_comp  = std::move(another.m_comp);
         m_pRoot = std::exchange(another.m_pRoot, nullptr);
+    }
+
+    // El ctor de movimiento borra el operator= implicito, que ademas oculta
+    // Container::operator=; hay que declararlo explicitamente.
+    BinaryTree& operator=(const BinaryTree& another) {
+        this->copy(another);
+        return *this;
     }
 
     ~BinaryTree() override { this->clear(); }

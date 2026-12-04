@@ -28,8 +28,8 @@ std::ostream& operator<<(std::ostream&, const Container<Traits, Derived>&);
 template <typename Traits, typename Derived>
 std::istream& operator>>(std::istream&, Container<Traits, Derived>&);
 
-template <typename Traits, typename Derived = void>
-class Container : 
+template <typename Traits, typename Derived>
+class Container :
     public ForwardIterable<Traits> {
 
 public:

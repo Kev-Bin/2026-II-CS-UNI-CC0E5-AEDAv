@@ -6,12 +6,14 @@
 #include <initializer_list>
 #include <utility>
 
-template <typename T, typename R = Ref, typename Derived = void>
-class AVLTreeNode : public BinaryTreeNode<T, R, AVLTreeNode<T, R, Derived>> {
+// Derived se reenvia a BinaryTreeNode: asi un nodo que herede de AVLTreeNode
+// tiene hijos de su propio tipo.
+template <typename T, typename Derived = void>
+class AVLTreeNode : public BinaryTreeNode<T, std::conditional_t<std::is_void_v<Derived>, AVLTreeNode<T, Derived>, Derived>> {
 
     public:
 
-        using Parent = BinaryTreeNode<T, R, AVLTreeNode<T, R, Derived>>;
+        using Parent = BinaryTreeNode<T, std::conditional_t<std::is_void_v<Derived>, AVLTreeNode<T, Derived>, Derived>>;
         using Parent::Parent;
 
     protected:
@@ -21,6 +23,14 @@ class AVLTreeNode : public BinaryTreeNode<T, R, AVLTreeNode<T, R, Derived>> {
     public:
     
         AVLTreeNode(const AVLTreeNode& another) : Parent(another), m_height(another.m_height) {}
+
+        AVLTreeNode(AVLTreeNode&& another) : Parent(std::move(another)), m_height(another.m_height) {}
+
+        AVLTreeNode& operator=(AVLTreeNode another) {
+            Parent::operator=(std::move(another));
+            m_height = another.m_height;
+            return *this;
+        }
 
         size_t  height() const              { return m_height; }
         void    setHeight(size_t height)    { m_height = height; }
@@ -45,10 +55,10 @@ class AVLTree : public BinarySearchTree<Traits> {
 
     protected:
 
-        using Parent::m_mutex;   // protected para que las subclases (HashTable) lo usen
+        using Parent::m_mutex;
 
     public:
-    
+
         AVLTree() = default;
 
         AVLTree(std::initializer_list<std::pair<value_type, Ref>> values) { for (const auto& [value, ref] : values) this->push(value, ref); }
@@ -56,6 +66,8 @@ class AVLTree : public BinarySearchTree<Traits> {
         // copy() ya toma m_mutex (via Container::operator=); bloquearlo aqui
         // tambien causaba deadlock al ser std::mutex no recursivo.
         AVLTree(const AVLTree& another) : Parent(another) {}
+
+        AVLTree(AVLTree&& another) : Parent(std::move(another)) {}
 
         AVLTree& operator=(const AVLTree& another) {
             if (this != &another)
@@ -117,35 +129,6 @@ class AVLTree : public BinarySearchTree<Traits> {
             updateHeight(pivot);
 
             root = pivot;
-        }
-
-        void remove(Node*& root) {
-            if (!root->hasLeft()) {
-                Node* temp = root;
-                root = root->getRight();
-                delete temp;
-            }
-            else if (!root->hasRight()) {
-                Node* temp = root;
-                root = root->getLeft();
-                delete temp;
-            }
-            else {
-                // Tiene dos hijos.
-                // Buscamos el máximo del subárbol izquierdo.
-                Node* temp = this->max(root->getLeft());
-
-                temp->setLeft(root->getLeft());
-                temp->setRight(root->getRight());
-
-                Node* oldRoot = root;
-                root = temp;
-
-                delete oldRoot;
-            }
-
-            if (root)
-                rebalance(root);
         }
 };
 #endif // __AVLTREE_H__

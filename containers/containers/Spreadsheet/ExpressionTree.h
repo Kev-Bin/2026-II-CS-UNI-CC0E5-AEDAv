@@ -283,13 +283,9 @@ private:
             return n;
         }
 
-        // Libera un subarbol parcial cuando hay error a mitad del parseo.
-        static void destroy(Node* n) {
-            if (!n) return;
-            destroy(n->getLeft());
-            destroy(n->getRight());
-            delete n;
-        }
+        // Libera un subarbol parcial cuando hay error a mitad del parseo
+        // (el nodo es dueno de sus hijos: su destructor libera el subarbol).
+        static void destroy(Node* n) { delete n; }
 
         // Ejecuta una regla; si falla, libera 'pending' antes de propagar.
         template <typename Rule>

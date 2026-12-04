@@ -1,20 +1,22 @@
 #ifndef __BTREEPAGE_H__
 #define __BTREEPAGE_H__
 
+#include <type_traits>
 #include <utility>
-#include "../../../Container.h"
 #include "../../../GeneralNode.h"
 #include "../../vector.h"
 #include "../../../../types.h"
 
-template <typename T, typename R = Ref>
+// Derived (como en BinaryTreeNode): una pagina derivada se pasa a si misma
+// para que hijos, split y copias creen paginas de su propio tipo.
+template <typename T, typename Derived = void>
 class BTreePage {
 
 public:
 
     using value_type    = T;
-    using Node          = GeneralNode<T, R>;
-    using MySelf        = BTreePage<T, R>;
+    using Node          = GeneralNode<T>;
+    using MySelf        = std::conditional_t<std::is_void_v<Derived>, BTreePage, Derived>;
 
 private:
 

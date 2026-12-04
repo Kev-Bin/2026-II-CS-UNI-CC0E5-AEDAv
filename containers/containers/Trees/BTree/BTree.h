@@ -8,23 +8,25 @@
 #include "BTreePage.h"
 #include "BTreeIterator.h"
 
-template <typename CompareTraits, typename R = Ref>
+// PageT es enchufable (como NodeT en BinaryTreeTraits): cualquier pagina con
+// la interfaz de BTreePage (Node, isLeaf, size, child, operator[], ...).
+template <typename CompareTraits, typename PageT = BTreePage<typename CompareTraits::value_type>>
 struct BTreeTraits {
 
     using value_type            = typename CompareTraits::value_type;
     using Compare               = typename CompareTraits::Compare;
-    using Page                  = BTreePage<value_type, R>;
+    using Page                  = PageT;
     using Node                  = typename Page::Node;
 
     using ForwardIterator       = BTreeIterator<Page>;
     using ConstForwardIterator  = BTreeIterator<Page, true>;
 };
 
-template <typename T, typename R = Ref>
-struct BTreeAscTraits  : BTreeTraits<AscendingTraits<T>, R> {};
+template <typename T, typename PageT = BTreePage<T>>
+struct BTreeAscTraits  : BTreeTraits<AscendingTraits<T>, PageT> {};
 
-template <typename T, typename R = Ref>
-struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, R> {};
+template <typename T, typename PageT = BTreePage<T>>
+struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, PageT> {};
 
 template <typename Traits>
 class BTree : public Container<Traits, BTree<Traits>> {
@@ -193,6 +195,13 @@ public:
         m_comp = std::move(another.m_comp);
         m_order = another.m_order;
         m_pRoot = std::exchange(another.m_pRoot, nullptr);
+    }
+
+    // El ctor de movimiento borra el operator= implicito, que ademas oculta
+    // Container::operator=; hay que declararlo explicitamente.
+    BTree& operator=(const BTree& another) {
+        this->copy(another);
+        return *this;
     }
 
     BTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = 3) : BTree(order) {
