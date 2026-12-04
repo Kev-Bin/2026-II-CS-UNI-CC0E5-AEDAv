@@ -1,7 +1,8 @@
 CXX      := g++
 CXXFLAGS := -std=c++23
 TARGET   := main
-SRCS     := main.cpp Demos.cpp
+SRCS     := main.cpp $(wildcard demos/*.cpp)
+DEMO_HDRS := $(wildcard demos/*.h)
 
 # En Windows g++ agrega ".exe" al ejecutable; make debe buscar ese nombre
 # para saber si ya esta compilado.
@@ -15,7 +16,7 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS)
+$(TARGET): $(SRCS) $(DEMO_HDRS)
 	$(CXX) $(CXXFLAGS) $(SRCS) -o $(TARGET)
 
 run: all
