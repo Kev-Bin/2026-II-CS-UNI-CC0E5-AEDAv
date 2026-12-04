@@ -2,12 +2,29 @@
 #define __BTREE_H__
 
 #include <initializer_list>
-#include <mutex>
 #include <ostream>
 #include <string>
 #include <utility>
 #include "BTreePage.h"
+#include "BTreeIterator.h"
 
+template <typename CompareTraits, typename R = Ref>
+struct BTreeTraits {
+
+    using value_type            = typename CompareTraits::value_type;
+    using Compare               = typename CompareTraits::Compare;
+    using Page                  = BTreePage<value_type, R>;
+    using Node                  = typename Page::Node;
+
+    using ForwardIterator       = BTreeIterator<Page>;
+    using ConstForwardIterator  = BTreeIterator<Page, true>;
+};
+
+template <typename T, typename R = Ref>
+struct BTreeAscTraits  : BTreeTraits<AscendingTraits<T>, R> {};
+
+template <typename T, typename R = Ref>
+struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, R> {};
 
 template <typename Traits>
 class BTree : public Container<Traits, BTree<Traits>> {
