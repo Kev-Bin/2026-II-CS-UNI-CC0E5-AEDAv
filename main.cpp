@@ -23,6 +23,8 @@ const DemoEntry kDemos[] = {
     {"HashTable",                DemoHashTable},
     {"MerkleTree",               DemoMerkleTree},
     {"BTree",                    DemoBTree},
+    {"BStarTree",                DemoBStarTree},
+    {"BPlusTree",                DemoBPlusTree},
 };
 
 // Compilar asi: make

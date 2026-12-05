@@ -16,6 +16,8 @@ void DemoHeap();                // DemoHeap.cpp
 void DemoBinarySearchTree();    // DemoTrees.cpp
 void DemoAVLTree();             // DemoTrees.cpp
 void DemoBTree();               // DemoTrees.cpp
+void DemoBStarTree();           // DemoTrees.cpp
+void DemoBPlusTree();           // DemoTrees.cpp
 void DemoHashTable();           // DemoHashTable.cpp
 void DemoMerkleTree();          // DemoMerkleTree.cpp
 

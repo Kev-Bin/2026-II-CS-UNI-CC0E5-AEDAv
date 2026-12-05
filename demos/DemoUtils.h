@@ -17,6 +17,8 @@
 using namespace std;
 
 template <typename Traits> class BTree;
+template <typename Traits> class BStarTree;
+template <typename Traits> class BPlusTree;
 
 // --------------------------------------------------------------------------
 // Forma de impresion
@@ -30,6 +32,12 @@ inline constexpr bool kTreeShaped = requires(C& c) { c.inOrder(); };
 
 template <typename Traits>
 inline constexpr bool kTreeShaped<BTree<Traits>> = true;
+
+template <typename Traits>
+inline constexpr bool kTreeShaped<BStarTree<Traits>> = true;
+
+template <typename Traits>
+inline constexpr bool kTreeShaped<BPlusTree<Traits>> = true;
 
 // true si el container se puede recorrer hacia atras (rbegin/rend, rcall).
 template <typename C>

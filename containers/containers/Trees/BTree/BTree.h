@@ -1,3 +1,21 @@
+/**
+ * @file BTree.h
+ * @brief Árbol B genérico con páginas enchufables, duplicados y borrado por (valor, Ref).
+ *
+ * Define los traits (BTreeTraits, BTreeAscTraits, BTreeDescTraits) y la clase
+ * BTree. El tipo de página es un parámetro de los traits, lo que permite que
+ * BStarTree y BPlusTree reutilicen este árbol cambiando solo la página y
+ * algunos métodos.
+ *
+ * @code
+ * BTree<BTreeAscTraits<int>> arbol(5);   // orden 5: hasta 4 claves por página
+ * arbol.push(10, 1);
+ * arbol.push(10, 2);                     // duplicado con otra Ref
+ * arbol.remove(10, 1);                   // borra solo el par (10, 1)
+ * std::cout << arbol;                    // dibujo de las páginas
+ * arbol.write(std::cout);                // [(10,2)]
+ * @endcode
+ */
 #ifndef __BTREE_H__
 #define __BTREE_H__
 
@@ -8,48 +26,95 @@
 #include "BTreePage.h"
 #include "BTreeIterator.h"
 
-// PageT es enchufable (como NodeT en BinaryTreeTraits): cualquier pagina con
-// la interfaz de BTreePage (Node, isLeaf, size, child, operator[], ...).
+/**
+ * @brief Agrupa los tipos que usa BTree.
+ *
+ * El tipo de página es enchufable (como @c NodeT en BinaryTreeTraits):
+ * sirve cualquier página con la interfaz de BTreePage (Node, isLeaf, size,
+ * child, operator[], findPlace, insert, remove, split, merge, borrow).
+ *
+ * @tparam CompareTraits Traits que aportan value_type y Compare
+ *         (AscendingTraits<T> o DescendingTraits<T>).
+ * @tparam PageT         Tipo de página; por defecto BTreePage.
+ */
 template <typename CompareTraits, typename PageT = BTreePage<typename CompareTraits::value_type>>
 struct BTreeTraits {
 
-    using value_type            = typename CompareTraits::value_type;
-    using Compare               = typename CompareTraits::Compare;
-    using Page                  = PageT;
-    using Node                  = typename Page::Node;
+    using value_type            = typename CompareTraits::value_type;  ///< Tipo del valor almacenado.
+    using Compare               = typename CompareTraits::Compare;     ///< Comparador que define el orden.
+    using Page                  = PageT;                               ///< Tipo de página.
+    using Node                  = typename Page::Node;                 ///< Clave guardada en las páginas.
 
-    using ForwardIterator       = BTreeIterator<Page>;
-    using ConstForwardIterator  = BTreeIterator<Page, true>;
+    using ForwardIterator       = BTreeIterator<Page>;                 ///< Iterador mutable (en orden).
+    using ConstForwardIterator  = BTreeIterator<Page, true>;           ///< Iterador de solo lectura.
 };
 
+/// @brief Traits para un BTree en orden ascendente.
+/// @tparam T     Tipo del valor almacenado.
+/// @tparam PageT Tipo de página.
 template <typename T, typename PageT = BTreePage<T>>
 struct BTreeAscTraits  : BTreeTraits<AscendingTraits<T>, PageT> {};
 
+/// @brief Traits para un BTree en orden descendente.
+/// @tparam T     Tipo del valor almacenado.
+/// @tparam PageT Tipo de página.
 template <typename T, typename PageT = BTreePage<T>>
 struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, PageT> {};
 
+/**
+ * @brief Árbol B de orden @c m.
+ *
+ * - Cada página tiene entre ⌈m/2⌉ - 1 y @c m - 1 claves (la raíz puede
+ *   tener menos) y todas las hojas están al mismo nivel.
+ * - **Inserción**: siempre en una hoja. Si una página desborda, su padre la
+ *   parte y la clave del medio sube; si desborda la raíz, el árbol crece un
+ *   nivel.
+ * - **Borrado** por par (valor, Ref): en una hoja se quita directamente; en
+ *   una página interna se reemplaza por su predecesor. Si una página queda
+ *   bajo el mínimo, pide prestado a un hermano o se fusiona con él.
+ * - **Duplicados**: se admiten valores repetidos con distinta Ref; se
+ *   insertan después de los iguales, conservando el orden de llegada.
+ * - **Concurrencia**: las operaciones públicas heredadas de Container (push,
+ *   remove, clear, copy, write, read) toman el mutex; los métodos
+ *   @c internal* asumen que ya está tomado.
+ * - Las operaciones ilegales se ignoran sin lanzar excepciones.
+ *
+ * Las clases derivadas cambian el comportamiento redefiniendo internalPush,
+ * internalRemove, internalCopy o fixUnderflow (virtual), o usando un tipo de
+ * página propio en los traits.
+ *
+ * @tparam Traits BTreeAscTraits<T>, BTreeDescTraits<T> u otro BTreeTraits.
+ *
+ * @see BTreePage, BStarTree, BPlusTree
+ */
 template <typename Traits>
 class BTree : public Container<Traits, BTree<Traits>> {
 
 public:
 
-    using Parent                = Container<Traits, BTree<Traits>>;
+    using Parent                = Container<Traits, BTree<Traits>>;        ///< Clase base.
 
-    using value_type            = typename Parent::value_type;
-    using Node                  = typename Parent::Node;
-    using Page                  = typename Traits::Page;
-    using Compare               = typename Traits::Compare;
-    using ForwardIterator       = typename Parent::ForwardIterator;
-    using ConstForwardIterator  = typename Parent::ConstForwardIterator;
+    using value_type            = typename Parent::value_type;             ///< Tipo del valor almacenado.
+    using Node                  = typename Parent::Node;                   ///< Clave guardada en las páginas.
+    using Page                  = typename Traits::Page;                   ///< Tipo de página.
+    using Compare               = typename Traits::Compare;                ///< Comparador que define el orden.
+    using ForwardIterator       = typename Parent::ForwardIterator;        ///< Iterador mutable.
+    using ConstForwardIterator  = typename Parent::ConstForwardIterator;   ///< Iterador de solo lectura.
 
 protected:
 
     using Parent::m_comp;
     using Parent::m_mutex;
 
-    size_t m_order = 3;
-    Page* m_pRoot = nullptr;
+    size_t m_order = 3;         ///< Orden @c m del árbol (mínimo 3).
+    Page* m_pRoot = nullptr;    ///< Raíz; nullptr si el árbol está vacío.
 
+    /**
+     * @brief Inserta el par (value, ref); si la raíz desborda, el árbol crece un nivel.
+     * @param value Valor a insertar.
+     * @param ref   Referencia asociada.
+     * @complexity O(m · log n)
+     */
     void internalPush(const value_type& value, Ref ref) override {
         if (!m_pRoot)
             m_pRoot = new Page(m_order);
@@ -65,6 +130,12 @@ protected:
         }
     }
 
+    /**
+     * @brief Baja recursivamente hasta la hoja e inserta; al volver parte los hijos desbordados.
+     * @param value Valor a insertar.
+     * @param ref   Referencia asociada.
+     * @param page  Página actual del descenso.
+     */
     void internalPush(const value_type& value, Ref ref, Page* page) {
         size_t i = page->findPlace(value, m_comp);
 
@@ -80,6 +151,15 @@ protected:
         page->insert(i, Node(value, ref));
     }
 
+    /**
+     * @brief Borra el par (value, ref); si la raíz queda vacía, el árbol baja un nivel.
+     *
+     * Si el par no existe no hace nada.
+     *
+     * @param value Valor a borrar.
+     * @param ref   Referencia del par a borrar.
+     * @complexity O(m · log n), más los duplicados de @p value que haya que revisar.
+     */
     void internalRemove(const value_type& value, Ref ref) override {
         if (!m_pRoot)
             return;
@@ -94,6 +174,18 @@ protected:
         }
     }
 
+    /**
+     * @brief Busca y borra el par en el subárbol de @p page.
+     *
+     * Los iguales a @p value pueden estar en cualquiera de las claves e hijos
+     * del rango [lo, hi]: @c lo es la primera clave no menor que @p value y
+     * @c hi la primera mayor. Se revisan todos hasta encontrar la Ref.
+     *
+     * @param value Valor a borrar.
+     * @param ref   Referencia del par a borrar.
+     * @param page  Raíz del subárbol.
+     * @return true si se borró el par.
+     */
     bool internalRemove(const value_type& value, Ref ref, Page* page) {
         size_t hi = page->findPlace(value, m_comp);
         size_t lo = hi;
@@ -123,6 +215,11 @@ protected:
         return false;
     }
 
+    /**
+     * @brief Quita y devuelve la mayor clave del subárbol (el predecesor).
+     * @param page Raíz del subárbol (no vacío).
+     * @return La clave quitada.
+     */
     Node removeMax(Page* page) {
         if (page->isLeaf())
             return page->remove(page->size() - 1);
@@ -133,7 +230,17 @@ protected:
         return max;
     }
 
-    void fixUnderflow(Page* parent, size_t i) {
+    /**
+     * @brief Repara el hijo @p i de @p parent si quedó bajo el mínimo.
+     *
+     * Intenta un préstamo del hermano izquierdo, luego del derecho y, si
+     * ninguno puede prestar, fusiona con un hermano. Es virtual para que
+     * BStarTree aplique sus propias reglas (mínimo 2/3, fusión 3 → 2).
+     *
+     * @param parent Página padre.
+     * @param i      Índice del hijo a reparar.
+     */
+    virtual void fixUnderflow(Page* parent, size_t i) {
         if (!parent->child(i)->isUnderflow())
             return;
 
@@ -143,11 +250,17 @@ protected:
         parent->merge(i > 0 ? i - 1 : i);
     }
 
+    /// @brief Libera todas las páginas.
     void internalClear() override {
         delete m_pRoot;
         m_pRoot = nullptr;
     }
 
+    /**
+     * @brief Copia profunda de @p another (orden, comparador y páginas).
+     * @param another Árbol de origen.
+     * @return Referencia a este árbol como Container.
+     */
     Parent& internalCopy(const BTree& another) override {
         Parent::internalCopy(another);
 
@@ -159,6 +272,11 @@ protected:
         return *this;
     }
 
+    /**
+     * @brief Dibuja el árbol, una página por línea, con ramas tipo @c tree.
+     * @param os Flujo de salida.
+     * @return El mismo flujo.
+     */
     std::ostream& printTree(std::ostream& os) const {
         if (!empty())
             printPage(os, m_pRoot, "", true, true);
@@ -166,6 +284,14 @@ protected:
         return os;
     }
 
+    /**
+     * @brief Dibuja una página y, recursivamente, sus hijos.
+     * @param os     Flujo de salida.
+     * @param page   Página a dibujar.
+     * @param prefix Sangría acumulada de los niveles superiores.
+     * @param isLast true si es el último hijo de su padre.
+     * @param isRoot true si es la raíz (sin rama ni sangría).
+     */
     void printPage(std::ostream& os, const Page* page, const std::string& prefix, bool isLast, bool isRoot) const {
         os << prefix << (isRoot ? "" : (isLast ? "└── " : "├── ")) << '[';
 
@@ -185,10 +311,16 @@ protected:
 
 public:
 
+    /**
+     * @brief Crea un árbol vacío.
+     * @param order Orden @c m; valores menores a 3 se ajustan a 3.
+     */
     BTree(size_t order = 3) : m_order(order < 3 ? 3 : order) {}
 
+    /// @brief Copia profunda. @param another Árbol a copiar.
     BTree(const BTree& another) : Parent() { this->copy(another); }
 
+    /// @brief Toma las páginas de @p another, que queda vacío. @param another Árbol de origen.
     BTree(BTree&& another) : Parent() {
         std::scoped_lock lock(another.m_mutex);
 
@@ -197,29 +329,57 @@ public:
         m_pRoot = std::exchange(another.m_pRoot, nullptr);
     }
 
-    // El ctor de movimiento borra el operator= implicito, que ademas oculta
-    // Container::operator=; hay que declararlo explicitamente.
+    /**
+     * @brief Asignación por copia profunda.
+     *
+     * El constructor de movimiento borra el operator= implícito, que además
+     * oculta Container::operator=; por eso se declara explícitamente.
+     *
+     * @param another Árbol a copiar.
+     * @return Referencia a este árbol.
+     */
     BTree& operator=(const BTree& another) {
         this->copy(another);
         return *this;
     }
 
+    /**
+     * @brief Crea un árbol e inserta los pares dados, en ese orden.
+     * @param values Pares (valor, Ref).
+     * @param order  Orden @c m del árbol.
+     */
     BTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = 3) : BTree(order) {
         for (const auto& [value, ref] : values)
             this->push(value, ref);
     }
 
+    /// @brief Libera todas las páginas.
     ~BTree() override { this->clear(); }
 
+    /// @brief Orden @c m del árbol. @return El orden.
     size_t order() const { return m_order; }
 
+    /// @brief Indica si el árbol no tiene claves. @return true si está vacío.
     bool empty() const override { return !m_pRoot || m_pRoot->empty(); }
 
+    /// @brief Iterador a la primera clave en orden. @return El iterador.
     ForwardIterator      begin() override           { return ForwardIterator(m_pRoot); }
+    /// @brief Iterador de fin. @return El iterador.
     ForwardIterator      end() override             { return ForwardIterator(nullptr); }
+    /// @brief Iterador constante a la primera clave en orden. @return El iterador.
     ConstForwardIterator cbegin() const override    { return ConstForwardIterator(m_pRoot); }
+    /// @brief Iterador constante de fin. @return El iterador.
     ConstForwardIterator cend() const override      { return ConstForwardIterator(nullptr); }
 
+    /**
+     * @brief Dibuja el árbol (páginas y ramas) tomando el mutex.
+     *
+     * Para la lista plana de claves (formato de archivo) usar write().
+     *
+     * @param os   Flujo de salida.
+     * @param tree Árbol a dibujar.
+     * @return El mismo flujo.
+     */
     friend std::ostream& operator<<(std::ostream& os, const BTree<Traits>& tree) {
         std::scoped_lock lock(tree.m_mutex);
         return tree.printTree(os);

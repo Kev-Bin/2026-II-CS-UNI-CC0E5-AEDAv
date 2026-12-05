@@ -24,7 +24,7 @@ void TestPushAndPersist(C& container, const Elements<C>& values, const string& f
 
     AppendTo(filename, container);
 
-    cout << "Container using cout directly:\n\t" << container << endl;
+    cout << "Container using cout directly:\n" << container << endl;
 }
 
 // FirstThat(): primer nodo cuyo valor sea mayor que el del primer elemento.
