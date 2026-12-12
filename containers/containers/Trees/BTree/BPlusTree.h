@@ -85,30 +85,12 @@ protected:
     using Parent::m_pRoot;
 
     /**
-     * @brief Borra el par (value, ref) de las hojas; si la raíz queda vacía, el árbol baja un nivel.
-     *
-     * Si el par no existe no hace nada.
-     *
-     * @param value Valor a borrar.
-     * @param ref   Referencia del par a borrar.
-     * @complexity O(m · log n), más los duplicados de @p value que haya que revisar.
-     */
-    void internalRemove(const value_type& value, Ref ref) override {
-        if (!m_pRoot)
-            return;
-
-        removeFrom(value, ref, m_pRoot);
-
-        if (m_pRoot->empty()) {
-            Page* old = m_pRoot;
-            m_pRoot = old->isLeaf() ? nullptr : old->child(0);
-            old->setChild(0, nullptr);
-            delete old;
-        }
-    }
-
-    /**
      * @brief Busca y borra el par en las hojas del subárbol de @p page.
+     *
+     * Redefine BTree::removeFrom: las páginas internas solo sirven para elegir
+     * el hijo; nunca se borra en ellas, porque sus claves son copias de
+     * enrutamiento (con la misma Ref que el valor real). El borrado público y
+     * el ajuste de la raíz los hereda de BTree::internalRemove.
      *
      * Los iguales a @p value pueden estar en los hijos [lo, hi]: @c lo es el
      * primer separador no menor que @p value y @c hi el primero mayor. En una
@@ -118,8 +100,9 @@ protected:
      * @param ref   Referencia del par a borrar.
      * @param page  Raíz del subárbol.
      * @return true si se borró el par.
+     * @complexity O(m · log n), más los duplicados de @p value que haya que revisar.
      */
-    bool removeFrom(const value_type& value, Ref ref, Page* page) {
+    bool removeFrom(const value_type& value, Ref ref, Page* page) override {
         size_t hi = page->findPlace(value, m_comp);
         size_t lo = hi;
         while (lo > 0 && !m_comp((*page)[lo - 1].getValue(), value))

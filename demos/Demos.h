@@ -20,5 +20,6 @@ void DemoBStarTree();           // DemoTrees.cpp
 void DemoBPlusTree();           // DemoTrees.cpp
 void DemoHashTable();           // DemoHashTable.cpp
 void DemoMerkleTree();          // DemoMerkleTree.cpp
+void DemoGraph();               // DemoGraph.cpp
 
 #endif // __DEMOS_H__

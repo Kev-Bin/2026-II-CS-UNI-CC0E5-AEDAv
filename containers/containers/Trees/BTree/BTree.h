@@ -22,9 +22,11 @@
 #include <initializer_list>
 #include <ostream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include "BTreePage.h"
 #include "BTreeIterator.h"
+#include "BTreeSnapshot.h"
 
 /**
  * @brief Agrupa los tipos que usa BTree.
@@ -80,8 +82,8 @@ struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, PageT> {};
  * - Las operaciones ilegales se ignoran sin lanzar excepciones.
  *
  * Las clases derivadas cambian el comportamiento redefiniendo internalPush,
- * internalRemove, internalCopy o fixUnderflow (virtual), o usando un tipo de
- * página propio en los traits.
+ * internalCopy, o los virtuales removeFrom (dónde se borra) y fixUnderflow
+ * (cómo se repara), o usando un tipo de página propio en los traits.
  *
  * @tparam Traits BTreeAscTraits<T>, BTreeDescTraits<T> u otro BTreeTraits.
  *
@@ -154,7 +156,9 @@ protected:
     /**
      * @brief Borra el par (value, ref); si la raíz queda vacía, el árbol baja un nivel.
      *
-     * Si el par no existe no hace nada.
+     * Si el par no existe no hace nada. La búsqueda y el borrado los hace
+     * removeFrom() (virtual); este método solo agrega el ajuste de la raíz,
+     * que es igual en todos los árboles.
      *
      * @param value Valor a borrar.
      * @param ref   Referencia del par a borrar.
@@ -164,7 +168,7 @@ protected:
         if (!m_pRoot)
             return;
 
-        internalRemove(value, ref, m_pRoot);
+        removeFrom(value, ref, m_pRoot);
 
         if (m_pRoot->empty()) {
             Page* old = m_pRoot;
@@ -181,12 +185,16 @@ protected:
      * del rango [lo, hi]: @c lo es la primera clave no menor que @p value y
      * @c hi la primera mayor. Se revisan todos hasta encontrar la Ref.
      *
+     * Si el par está en una página interna se reemplaza por su predecesor
+     * (removeMax). Es virtual porque BPlusTree borra solo en hojas: en sus
+     * páginas internas hay copias de enrutamiento que no se deben borrar.
+     *
      * @param value Valor a borrar.
      * @param ref   Referencia del par a borrar.
      * @param page  Raíz del subárbol.
      * @return true si se borró el par.
      */
-    bool internalRemove(const value_type& value, Ref ref, Page* page) {
+    virtual bool removeFrom(const value_type& value, Ref ref, Page* page) {
         size_t hi = page->findPlace(value, m_comp);
         size_t lo = hi;
         while (lo > 0 && !m_comp((*page)[lo - 1].getValue(), value))
@@ -194,7 +202,7 @@ protected:
 
         for (size_t j = lo; j <= hi; ++j) {
 
-            if (!page->isLeaf() && internalRemove(value, ref, page->child(j))) {
+            if (!page->isLeaf() && removeFrom(value, ref, page->child(j))) {
                 fixUnderflow(page, j);
                 return true;
             }
@@ -358,6 +366,45 @@ public:
 
     /// @brief Orden @c m del árbol. @return El orden.
     size_t order() const { return m_order; }
+
+    /// @brief Copia las páginas y sus enlaces sin exponer punteros internos.
+    BTreeSnapshot<value_type, Ref> snapshot() const {
+        std::scoped_lock lock(m_mutex);
+        BTreeSnapshot<value_type, Ref> result{m_order, std::nullopt, {}};
+        if (!m_pRoot)
+            return result;
+
+        constexpr bool linkedLeaves = requires(const Page& page) { page.next(); };
+        std::unordered_map<const Page*, size_t> leafIndices;
+        auto copyPage = [&](auto& self, const Page* page) -> size_t {
+            const size_t index = result.pages.size();
+            result.pages.emplace_back();
+            for (size_t i = 0; i < page->size(); ++i) {
+                const auto& entry = (*page)[i];
+                result.pages[index].entries.emplace_back(entry.getValue(), entry.getRef());
+            }
+            if (!page->isLeaf()) {
+                for (size_t i = 0; i <= page->size(); ++i) {
+                    const size_t child = self(self, page->child(i));
+                    result.pages[index].children.push_back(child);
+                }
+            }
+            if constexpr (linkedLeaves) {
+                if (page->isLeaf())
+                    leafIndices.emplace(page, index);
+            }
+            return index;
+        };
+        result.root = copyPage(copyPage, m_pRoot);
+        if constexpr (linkedLeaves) {
+            for (const auto& [leaf, index] : leafIndices) {
+                const auto next = leafIndices.find(leaf->next());
+                if (next != leafIndices.end())
+                    result.pages[index].nextLeaf = next->second;
+            }
+        }
+        return result;
+    }
 
     /// @brief Indica si el árbol no tiene claves. @return true si está vacío.
     bool empty() const override { return !m_pRoot || m_pRoot->empty(); }

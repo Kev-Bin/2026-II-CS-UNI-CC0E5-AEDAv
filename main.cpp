@@ -25,6 +25,7 @@ const DemoEntry kDemos[] = {
     {"BTree",                    DemoBTree},
     {"BStarTree",                DemoBStarTree},
     {"BPlusTree",                DemoBPlusTree},
+    {"Graph",                    DemoGraph},
 };
 
 // Compilar asi: make
