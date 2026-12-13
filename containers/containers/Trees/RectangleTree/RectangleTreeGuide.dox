@@ -108,6 +108,17 @@
  * hoja, la raíz se contrae y se reinserta la Ref 2.
  *
  * Ejecuta `./main RectangleTree` (o `.\main.exe RectangleTree` en Windows)
- * para ver las páginas y resultados, o abre `RectangleTreeVTK` para recorrer
- * los mismos cambios con las flechas izquierda y derecha.
+ * para ver las páginas y resultados en la consola.
+ *
+ * @section rect_visualizador Visualizador interactivo
+ *
+ * `RectangleTreeVTK` abre un árbol vacío que puedes editar. Pulsa `I` para
+ * insertar o `B` para borrar. Escribe `xMin yMin xMax yMax Ref`, con espacios
+ * entre los valores, y pulsa `Enter`. Para consultar una región, pulsa `C`
+ * y escribe solo las cuatro coordenadas. La vista resalta las coincidencias
+ * y las páginas visitadas. Pulsa `Esc` para cancelar la entrada actual.
+ *
+ * `Tab` alterna entre tu árbol y la demo guiada sin borrar tus registros.
+ * En la demo, usa las flechas izquierda y derecha para cambiar de paso y
+ * `R` para volver al inicio.
  */

@@ -3,7 +3,7 @@
  */
 #pragma once
 
-#include <cstddef>
+#include "../../../../types.h"
 #include <optional>
 #include <utility>
 #include <vector>
@@ -25,11 +25,11 @@ struct BTreeSnapshot {
     /// @brief Contenido de una página en el orden del comparador del árbol.
     struct Page {
         std::vector<std::pair<Value, Reference>> entries; ///< Claves y referencias en orden.
-        std::vector<std::size_t> children; ///< Índices de los hijos en orden. Vacío en hojas.
-        std::optional<std::size_t> nextLeaf; ///< Siguiente hoja enlazada, si existe (B+).
+        std::vector<PageIndex> children; ///< Índices de los hijos en orden. Vacío en hojas.
+        std::optional<PageIndex> nextLeaf; ///< Siguiente hoja enlazada, si existe (B+).
     };
 
-    std::size_t order; ///< Orden configurado del árbol.
-    std::optional<std::size_t> root; ///< Índice de la raíz. Sin valor si el árbol está vacío.
+    Order order; ///< Orden configurado del árbol.
+    std::optional<PageIndex> root; ///< Índice de la raíz. Sin valor si el árbol está vacío.
     std::vector<Page> pages; ///< Páginas copiadas en preorden, empezando por la raíz.
 };

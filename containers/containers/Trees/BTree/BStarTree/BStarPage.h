@@ -46,7 +46,7 @@ public:
      * @param order Orden de la página (capacidad @c order - 1 claves).
      * @param leaf  true para una hoja.
      */
-    BStarPage(size_t order, bool leaf = true) : Parent(order, leaf) {}
+    BStarPage(Order order, bool leaf = true) : Parent(order, leaf) {}
     /// @brief Copia profunda del subárbol. @param another Página a copiar.
     BStarPage(const BStarPage& another) : Parent(another) {}
     /// @brief Mueve los arreglos de @p another. @param another Página de origen.
@@ -87,34 +87,34 @@ public:
      *         suficientes para @p to - 1 separadores o el resultado no cabe.
      * @complexity O(k), con k la cantidad de claves involucradas.
      */
-    bool redistribute(size_t first, size_t from, size_t to, size_t order) {
+    bool redistribute(EntryIndex first, PageCount from, PageCount to, Order order) {
         if (this->m_leaf || from == 0 || to == 0 || first + from > this->m_size + 1)
             return false;
 
-        size_t keys = from - 1;
-        for (size_t j = 0; j < from; ++j)
+        EntryCount keys = from - 1;
+        for (EntryIndex j = 0; j < from; ++j)
             keys += this->m_children[first + j]->m_size;
 
         if (keys + 1 < to)
             return false;
 
-        size_t newSize = this->m_size + to - from;
-        size_t inPages = keys - (to - 1);
+        EntryCount newSize = this->m_size + to - from;
+        EntryCount inPages = keys - (to - 1);
         if (newSize > this->m_order || (inPages + to - 1) / to > order)
             return false;
 
         bool    leaf = this->m_children[first]->m_leaf;
         Node*   pool = new Node[keys];
         MySelf** subs = new MySelf*[keys + 1]();
-        size_t  p = 0, s = 0;
+        EntryIndex  p = 0, s = 0;
 
-        for (size_t j = 0; j < from; ++j) {
+        for (EntryIndex j = 0; j < from; ++j) {
             MySelf* page = this->m_children[first + j];
 
-            for (size_t k = 0; k < page->m_size; ++k)
+            for (EntryIndex k = 0; k < page->m_size; ++k)
                 pool[p++] = std::move(page->m_data[k]);
 
-            for (size_t k = 0; k <= page->m_size; ++k)
+            for (EntryIndex k = 0; k <= page->m_size; ++k)
                 subs[s++] = std::exchange(page->m_children[k], nullptr);
 
             if (j + 1 < from)
@@ -124,34 +124,34 @@ public:
             delete page;
         }
 
-        size_t keyTail   = this->m_size - (first + from - 1);
-        size_t childTail = this->m_size + 1 - (first + from);
+        EntryCount keyTail   = this->m_size - (first + from - 1);
+        PageCount childTail = this->m_size + 1 - (first + from);
         Node*    tailKeys = new Node[keyTail ? keyTail : 1];
         MySelf** tailKids = new MySelf*[childTail ? childTail : 1]();
 
-        for (size_t k = 0; k < keyTail; ++k)
+        for (EntryIndex k = 0; k < keyTail; ++k)
             tailKeys[k] = std::move(this->m_data[first + from - 1 + k]);
-        for (size_t k = 0; k < childTail; ++k)
+        for (EntryIndex k = 0; k < childTail; ++k)
             tailKids[k] = std::exchange(this->m_children[first + from + k], nullptr);
 
-        for (size_t k = 0; k < keyTail; ++k)
+        for (EntryIndex k = 0; k < keyTail; ++k)
             this->m_data[first + to - 1 + k] = std::move(tailKeys[k]);
-        for (size_t k = 0; k < childTail; ++k)
+        for (EntryIndex k = 0; k < childTail; ++k)
             this->m_children[first + to + k] = tailKids[k];
-        for (size_t k = newSize + 1; k <= this->m_size; ++k)
+        for (EntryIndex k = newSize + 1; k <= this->m_size; ++k)
             this->m_children[k] = nullptr;
 
         this->m_size = newSize;
 
         p = 0;
         s = 0;
-        for (size_t t = 0; t < to; ++t) {
-            size_t  sz   = inPages / to + (t < inPages % to ? 1 : 0);
+        for (EntryIndex t = 0; t < to; ++t) {
+            EntryCount sz   = inPages / to + (t < inPages % to ? 1 : 0);
             MySelf* page = new MySelf(order, leaf);
 
-            for (size_t k = 0; k < sz; ++k)
+            for (EntryIndex k = 0; k < sz; ++k)
                 page->m_data[k] = std::move(pool[p++]);
-            for (size_t k = 0; k <= sz; ++k)
+            for (EntryIndex k = 0; k <= sz; ++k)
                 page->m_children[k] = subs[s++];
 
             page->m_size = sz;

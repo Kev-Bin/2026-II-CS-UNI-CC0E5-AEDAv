@@ -42,7 +42,7 @@ private:
 
     Vector<PagePtr> m_stack;            ///< Pares (página, índice) pendientes de visitar.
     PagePtr m_page  = nullptr;          ///< Página de la clave actual.
-    size_t m_index = 0;                 ///< Índice de la clave actual en @c m_page.
+    EntryIndex m_index = 0;                 ///< Índice de la clave actual en @c m_page.
 
 public:
 
@@ -62,7 +62,7 @@ public:
         if (!this->m_ptr) return *this;
 
         if (!m_page->isLeaf()) {
-            size_t next = m_index + 1;
+            EntryIndex next = m_index + 1;
             PagePtr sub = m_page->child(next);
 
             if (next < m_page->size())

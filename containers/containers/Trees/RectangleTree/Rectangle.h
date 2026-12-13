@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cmath>
+#include "../../../../types.h"
 
 /**
  * @brief Rectángulo cerrado con lados paralelos a los ejes.
@@ -14,10 +15,10 @@
  * para que valid() permita detectar el error antes de insertar.
  */
 struct Rectangle {
-    double xMin = 0;
-    double yMin = 0;
-    double xMax = 0;
-    double yMax = 0;
+    Coord xMin = 0;
+    Coord yMin = 0;
+    Coord xMax = 0;
+    Coord yMax = 0;
 
     /// @brief Compara las cuatro coordenadas de forma exacta.
     bool operator==(const Rectangle& other) const = default;
@@ -30,7 +31,7 @@ struct Rectangle {
     }
 
     /// @brief Área del rectángulo, o -1 si es inválido.
-    double area() const {
+    Area area() const {
         if (!valid())
             return -1;
         if (xMin == xMax || yMin == yMax)
@@ -68,7 +69,7 @@ struct Rectangle {
     }
 
     /// @brief Área adicional para incluir al otro, o -1 si algún operando es inválido.
-    double enlargement(const Rectangle& other) const {
+    Area enlargement(const Rectangle& other) const {
         const Rectangle bounds = merged(other);
         if (!bounds.valid())
             return -1;

@@ -8,7 +8,7 @@
  * algunos métodos.
  *
  * @code
- * BTree<BTreeAscTraits<int>> arbol(5);   // orden 5: hasta 4 claves por página
+ * BTree<BTreeAscTraits<TX>> arbol(5);   // orden 5: hasta 4 claves por página
  * arbol.push(10, 1);
  * arbol.push(10, 2);                     // duplicado con otra Ref
  * arbol.remove(10, 1);                   // borra solo el par (10, 1)
@@ -124,7 +124,7 @@ protected:
     using Parent::m_comp;
     using Parent::m_mutex;
 
-    size_t m_order = 3;         ///< Orden @c m del árbol (mínimo 3).
+    Order m_order = 3;         ///< Orden @c m del árbol (mínimo 3).
     Page* m_pRoot = nullptr;    ///< Raíz; nullptr si el árbol está vacío.
 
     /**
@@ -156,7 +156,7 @@ protected:
      * @param page  Página actual del descenso.
      */
     void internalPush(const value_type& value, Ref ref, Page* page) {
-        size_t i = page->findPlace(value, m_comp);
+        EntryIndex i = page->findPlace(value, m_comp);
 
         if (!page->isLeaf()) {
             Page* child = page->child(i);
@@ -216,12 +216,12 @@ protected:
      * @return true si se borró el par.
      */
     virtual bool removeFrom(const value_type& value, Ref ref, Page* page) {
-        size_t hi = page->findPlace(value, m_comp);
-        size_t lo = hi;
+        EntryIndex hi = page->findPlace(value, m_comp);
+        EntryIndex lo = hi;
         while (lo > 0 && !m_comp((*page)[lo - 1].getValue(), value))
             --lo;
 
-        for (size_t j = lo; j <= hi; ++j) {
+        for (EntryIndex j = lo; j <= hi; ++j) {
 
             if (!page->isLeaf() && removeFrom(value, ref, page->child(j))) {
                 fixUnderflow(page, j);
@@ -253,7 +253,7 @@ protected:
         if (page->isLeaf())
             return page->remove(page->size() - 1);
 
-        size_t last = page->size();
+        EntryIndex last = page->size();
         Node   max = removeMax(page->child(last));
         fixUnderflow(page, last);
         return max;
@@ -269,7 +269,7 @@ protected:
      * @param parent Página padre.
      * @param i      Índice del hijo a reparar.
      */
-    virtual void fixUnderflow(Page* parent, size_t i) {
+    virtual void fixUnderflow(Page* parent, EntryIndex i) {
         if (!parent->child(i)->isUnderflow())
             return;
 
@@ -279,7 +279,7 @@ protected:
                                               [&] { return parent->borrow(i, false); })))
             return;
 
-        const size_t first = i > 0 ? i - 1 : i;
+        const EntryIndex first = i > 0 ? i - 1 : i;
         traceRepair(BTreeRebalance::merge, parent, first, 2, 1, [&] { parent->merge(first); });
     }
 
@@ -295,8 +295,8 @@ protected:
      * @return Resultado de la reparación, o @c true si su retorno es @c void.
      */
     template <typename Repair>
-    bool traceRepair(BTreeRebalance event, const Page* parent, size_t first, size_t from,
-                     size_t to, Repair repair) {
+    bool traceRepair(BTreeRebalance event, const Page* parent, EntryIndex first, PageCount from,
+                     PageCount to, Repair repair) {
         auto apply = [&] {
             if constexpr (std::is_void_v<decltype(repair())>) {
                 repair();
@@ -362,7 +362,7 @@ protected:
     void printPage(std::ostream& os, const Page* page, const std::string& prefix, bool isLast, bool isRoot) const {
         os << prefix << (isRoot ? "" : (isLast ? "└── " : "├── ")) << '[';
 
-        for (size_t i = 0; i < page->size(); ++i)
+        for (EntryIndex i = 0; i < page->size(); ++i)
             os << (i ? " | " : "") << (*page)[i];
 
         os << "]\n";
@@ -372,7 +372,7 @@ protected:
 
         std::string next = isRoot ? "" : prefix + (isLast ? "    " : "│   ");
 
-        for (size_t i = 0; i <= page->size(); ++i)
+        for (EntryIndex i = 0; i <= page->size(); ++i)
             printPage(os, page->child(i), next, i == page->size(), false);
     }
 
@@ -382,7 +382,7 @@ public:
      * @brief Crea un árbol vacío.
      * @param order Orden @c m; valores menores a 3 se ajustan a 3.
      */
-    BTree(size_t order = 3) : m_order(order < 3 ? 3 : order) {}
+    BTree(Order order = 3) : m_order(order < 3 ? 3 : order) {}
 
     /// @brief Copia profunda. @param another Árbol a copiar.
     BTree(const BTree& another) : Parent() { this->copy(another); }
@@ -415,7 +415,7 @@ public:
      * @param values Pares (valor, Ref).
      * @param order  Orden @c m del árbol.
      */
-    BTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = 3) : BTree(order) {
+    BTree(std::initializer_list<std::pair<value_type, Ref>> values, Order order = 3) : BTree(order) {
         for (const auto& [value, ref] : values)
             this->push(value, ref);
     }
@@ -424,7 +424,7 @@ public:
     ~BTree() override { this->clear(); }
 
     /// @brief Orden @c m del árbol. @return El orden.
-    size_t order() const { return m_order; }
+    Order order() const { return m_order; }
 
     /**
      * @brief Copia las páginas y sus enlaces bajo el mutex del árbol.
@@ -507,14 +507,14 @@ private:
     }
 
     std::optional<RepairFrame> captureRepair(BTreeRebalance event, const Page* parent,
-                                             size_t first, size_t from, size_t to,
+                                             EntryIndex first, PageCount from, PageCount to,
                                              bool before) noexcept {
         if (!m_trace->complete)
             return {};
         try {
-            std::vector<size_t> affected;
+            std::vector<PageIndex> affected;
             // Antes de crecer, la raíz antigua aún no es hija de otra página.
-            const size_t children = before && event == BTreeRebalance::growRoot
+            const PageCount children = before && event == BTreeRebalance::growRoot
                 ? 0 : (before ? from : to);
             auto snapshot = snapshotUnlocked(parent ? parent : m_pRoot, &affected, first, children);
             return RepairFrame{event, before, from, to, std::move(snapshot), std::move(affected)};
@@ -533,26 +533,26 @@ private:
      * @return Copia en preorden con los enlaces entre hojas, si el tipo de página los admite.
      */
     BTreeSnapshot<value_type, Ref> snapshotUnlocked(const Page* focus = nullptr,
-                                                    std::vector<size_t>* affected = nullptr,
-                                                    size_t first = 0, size_t count = 0) const {
+                                                    std::vector<PageIndex>* affected = nullptr,
+                                                    EntryIndex first = 0, PageCount count = 0) const {
         BTreeSnapshot<value_type, Ref> result{m_order, std::nullopt, {}};
         if (!m_pRoot)
             return result;
 
         constexpr bool linkedLeaves = requires(const Page& page) { page.next(); };
-        std::unordered_map<const Page*, size_t> leafIndices;
-        auto copyPage = [&](auto& self, const Page* page) -> size_t {
-            const size_t index = result.pages.size();
+        std::unordered_map<const Page*, PageIndex> leafIndices;
+        auto copyPage = [&](auto& self, const Page* page) -> PageIndex {
+            const PageIndex index = result.pages.size();
             result.pages.emplace_back();
             if (page == focus && affected)
                 affected->push_back(index);
-            for (size_t i = 0; i < page->size(); ++i) {
+            for (EntryIndex i = 0; i < page->size(); ++i) {
                 const auto& entry = (*page)[i];
                 result.pages[index].entries.emplace_back(entry.getValue(), entry.getRef());
             }
             if (!page->isLeaf()) {
-                for (size_t i = 0; i <= page->size(); ++i) {
-                    const size_t child = self(self, page->child(i));
+                for (EntryIndex i = 0; i <= page->size(); ++i) {
+                    const PageIndex child = self(self, page->child(i));
                     result.pages[index].children.push_back(child);
                     if (page == focus && affected && i >= first && i - first < count)
                         affected->push_back(child);

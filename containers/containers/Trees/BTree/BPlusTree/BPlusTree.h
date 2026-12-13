@@ -3,8 +3,8 @@
  * @brief Árbol B+: valores solo en las hojas (enlazadas) y páginas internas de enrutamiento.
  *
  * @code
- * BPlusTree<BPlusTreeAscTraits<int>> arbol(3);
- * for (int v = 1; v <= 8; ++v)
+ * BPlusTree<BPlusTreeAscTraits<TX>> arbol(3);
+ * for (TX v = 1; v <= 8; ++v)
  *     arbol.push(v, v);
  * std::cout << arbol;      // dibujo: las claves internas son copias de enrutamiento
  * arbol.write(std::cout);  // [(1,1),(2,2),...,(8,8)]: recorre la cadena de hojas
@@ -103,13 +103,13 @@ protected:
      * @complexity O(m · log n), más los duplicados de @p value que haya que revisar.
      */
     bool removeFrom(const value_type& value, Ref ref, Page* page) override {
-        size_t hi = page->findPlace(value, m_comp);
-        size_t lo = hi;
+        EntryIndex hi = page->findPlace(value, m_comp);
+        EntryIndex lo = hi;
         while (lo > 0 && !m_comp((*page)[lo - 1].getValue(), value))
             --lo;
 
         if (page->isLeaf()) {
-            for (size_t j = lo; j < hi; ++j)
+            for (EntryIndex j = lo; j < hi; ++j)
                 if ((*page)[j].getRef() == ref) {
                     page->remove(j);
                     return true;
@@ -117,7 +117,7 @@ protected:
             return false;
         }
 
-        for (size_t j = lo; j <= hi; ++j)
+        for (EntryIndex j = lo; j <= hi; ++j)
             if (removeFrom(value, ref, page->child(j))) {
                 this->fixUnderflow(page, j);
                 return true;
@@ -162,7 +162,7 @@ protected:
             return;
         }
 
-        for (size_t i = 0; i <= page->size(); ++i)
+        for (EntryIndex i = 0; i <= page->size(); ++i)
             relink(page->child(i), prev);
     }
 
@@ -172,7 +172,7 @@ public:
      * @brief Crea un árbol vacío.
      * @param order Orden @c m; valores menores a 3 se ajustan a 3.
      */
-    BPlusTree(size_t order = 3) : Parent(order) {}
+    BPlusTree(Order order = 3) : Parent(order) {}
 
     /**
      * @brief Copia profunda con su propia cadena de hojas.
@@ -202,7 +202,7 @@ public:
      * @param values Pares (valor, Ref).
      * @param order  Orden @c m del árbol.
      */
-    BPlusTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = 3) : Parent(order) {
+    BPlusTree(std::initializer_list<std::pair<value_type, Ref>> values, Order order = 3) : Parent(order) {
         for (const auto& [value, ref] : values)
             this->push(value, ref);
     }

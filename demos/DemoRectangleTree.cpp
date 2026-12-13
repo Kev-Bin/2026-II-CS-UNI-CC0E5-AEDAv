@@ -9,7 +9,7 @@ void MostrarRectangulo(const Rectangle& rect) {
          << rect.xMax << ", " << rect.yMax << ")]";
 }
 
-void MostrarPagina(const RectanglePage& page, size_t depth = 0) {
+void MostrarPagina(const RectanglePage& page, Depth depth = 0) {
     const string sangria(depth * 2, ' ');
     Rectangle bounds;
     if (!page.bounds(bounds))
@@ -19,7 +19,7 @@ void MostrarPagina(const RectanglePage& page, size_t depth = 0) {
          << " (" << page.size() << " entradas), envolvente ";
     MostrarRectangulo(bounds);
     cout << '\n';
-    for (size_t i = 0; i < page.size(); ++i) {
+    for (EntryIndex i = 0; i < page.size(); ++i) {
         if (page.isLeaf()) {
             const auto& record = *page.recordAt(i);
             cout << sangria << "  Ref " << record.getRef() << ' ';

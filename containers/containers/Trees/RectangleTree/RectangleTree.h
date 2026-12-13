@@ -31,19 +31,19 @@
 class RectangleTree {
 public:
     using Node = RectanglePage::Node; ///< Registro con rectángulo y referencia.
-    using SearchPath = std::vector<size_t>; ///< Índices de hijo desde la raíz hasta una página.
+    using SearchPath = std::vector<EntryIndex>; ///< Índices de hijo desde la raíz hasta una página.
 
     /**
      * @brief Crea un R-tree vacío.
      * @param capacity Máximo de entradas por página tras el rebalanceo. El mínimo admitido es 3.
      */
-    RectangleTree(size_t capacity = 4) : m_capacity(capacity < 3 ? 3 : capacity) {}
+    RectangleTree(EntryCount capacity = 4) : m_capacity(capacity < 3 ? 3 : capacity) {}
 
     RectangleTree(const RectangleTree&) = delete;
     RectangleTree& operator=(const RectangleTree&) = delete;
 
-    size_t capacity() const { return m_capacity; } ///< Capacidad configurada por página.
-    size_t size() const { return m_size; } ///< Número de registros del árbol.
+    EntryCount capacity() const { return m_capacity; } ///< Capacidad configurada por página.
+    RecordCount size() const { return m_size; } ///< Número de registros del árbol.
     bool empty() const { return m_size == 0; } ///< Indica si el árbol carece de registros.
 
     /// @brief Raíz prestada para inspección. Su vigencia puede terminar al modificar el árbol.
@@ -122,16 +122,16 @@ public:
         if (!m_root || !rect.valid())
             return false;
 
-        std::vector<size_t> path;
+        SearchPath path;
         if (!findPath(*m_root, rect, ref, path))
             return false;
 
         // El último índice corresponde al registro. Si una página pierde su
         // ocupación mínima, su padre también perderá una entrada.
         std::vector<RectanglePage*> pages{m_root.get()};
-        for (size_t i = 0; i + 1 < path.size(); ++i)
+        for (Depth i = 0; i + 1 < path.size(); ++i)
             pages.push_back(pages.back()->childAt(path[i]));
-        size_t keep = pages.size();
+        Depth keep = pages.size();
         while (keep > 1 && pages[keep - 1]->size() == pages[keep - 1]->minEntries())
             --keep;
 
@@ -156,13 +156,13 @@ public:
     }
 
 private:
-    static size_t capturePage(const RectanglePage& page, size_t depth,
-                              RectangleTreeSnapshot& snapshot) {
-        const size_t index = snapshot.pages.size();
+    static PageIndex capturePage(const RectanglePage& page, Depth depth,
+                                         RectangleTreeSnapshot& snapshot) {
+        const PageIndex index = snapshot.pages.size();
         RectangleTreeSnapshot::Page copy{{}, depth, {}, {}};
         page.bounds(copy.bounds);
         snapshot.pages.emplace_back();
-        for (size_t i = 0; i < page.size(); ++i) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             if (page.isLeaf()) {
                 copy.entries.push_back({*page.boundsAt(i), page.recordAt(i)->getRef()});
             } else {
@@ -184,7 +184,7 @@ private:
         std::vector<PathEntry> path;
         RectanglePage* page = m_root.get();
         while (!page->isLeaf()) {
-            const size_t index = chooseChild(*page, rect);
+            const EntryIndex index = chooseChild(*page, rect);
             path.push_back({page, index, {}});
             page = page->childAt(index);
         }
@@ -196,7 +196,7 @@ private:
         RectanglePage::Child newRoot;
         if (page->size() == m_capacity) {
             groups.resize(m_capacity + 1);
-            for (size_t i = path.size(); i > 0; --i) {
+            for (Depth i = path.size(); i > 0; --i) {
                 PathEntry& entry = path[i - 1];
                 if (entry.page->size() < m_capacity)
                     break;
@@ -207,7 +207,7 @@ private:
         }
 
         page->appendRecord(rect, ref);
-        for (size_t i = path.size(); i > 0; --i) {
+        for (Depth i = path.size(); i > 0; --i) {
             PathEntry& entry = path[i - 1];
             if (entry.sibling)
                 split(*entry.page, *entry.sibling, groups);
@@ -225,7 +225,7 @@ private:
         }
     }
 
-    void removeAt(const std::vector<size_t>& path, size_t keep) {
+    void removeAt(const SearchPath& path, Depth keep) {
         removeFrom(*m_root, path, 0, keep);
         while (!m_root->isLeaf() && m_root->size() == 1)
             m_root = m_root->detachChild(0);
@@ -233,9 +233,9 @@ private:
             m_root.reset();
     }
 
-    static void removeFrom(RectanglePage& page, const std::vector<size_t>& path,
-                           size_t depth, size_t keep) {
-        const size_t index = path[depth];
+    static void removeFrom(RectanglePage& page, const SearchPath& path,
+                           Depth depth, Depth keep) {
+        const EntryIndex index = path[depth];
         if (page.isLeaf()) {
             page.removeRecord(index);
         } else if (depth + 1 == keep) {
@@ -247,8 +247,8 @@ private:
     }
 
     static bool findPath(const RectanglePage& page, const Rectangle& rect, Ref ref,
-                         std::vector<size_t>& path) {
-        for (size_t i = 0; i < page.size(); ++i) {
+                         SearchPath& path) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             const Rectangle& bounds = *page.boundsAt(i);
             if (page.isLeaf()) {
                 if (bounds == rect && page.recordAt(i)->getRef() == ref) {
@@ -266,8 +266,8 @@ private:
     }
 
     static void collectRecords(const RectanglePage& page, const RectanglePage& target,
-                               size_t recordIndex, std::vector<Node>& records) {
-        for (size_t i = 0; i < page.size(); ++i) {
+                               EntryIndex recordIndex, std::vector<Node>& records) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             if (!page.isLeaf())
                 collectRecords(*page.childAt(i), target, recordIndex, records);
             else if (&page != &target || i != recordIndex)
@@ -277,7 +277,7 @@ private:
 
     static RectanglePage::Child copyPage(const RectanglePage& page) {
         auto copy = std::make_unique<RectanglePage>(page.capacity(), page.isLeaf());
-        for (size_t i = 0; i < page.size(); ++i) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             if (page.isLeaf()) {
                 const Node& node = *page.recordAt(i);
                 copy->appendRecord(node.getValue(), node.getRef());
@@ -293,13 +293,13 @@ private:
 
     struct PathEntry {
         RectanglePage* page;
-        size_t childIndex;
+        EntryIndex childIndex;
         RectanglePage::Child sibling;
     };
 
     struct SplitGroup {
         Rectangle bounds;
-        size_t size = 1;
+        EntryCount size = 1;
 
         void add(const Rectangle& rect) {
             bounds = bounds.merged(rect);
@@ -308,7 +308,7 @@ private:
     };
 
     static bool containsIn(const RectanglePage& page, const Rectangle& rect, Ref ref) {
-        for (size_t i = 0; i < page.size(); ++i) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             const Rectangle& bounds = *page.boundsAt(i);
             if (page.isLeaf()) {
                 if (bounds == rect && page.recordAt(i)->getRef() == ref)
@@ -325,7 +325,7 @@ private:
                          SearchPath& path) {
         if (visited)
             visited->push_back(path);
-        for (size_t i = 0; i < page.size(); ++i) {
+        for (EntryIndex i = 0; i < page.size(); ++i) {
             if (!page.boundsAt(i)->intersects(region))
                 continue;
             if (page.isLeaf()) {
@@ -340,25 +340,25 @@ private:
         }
     }
 
-    static long double area(const Rectangle& rect) {
+    static WideReal area(const Rectangle& rect) {
         if (rect.xMin == rect.xMax || rect.yMin == rect.yMax)
             return 0;
-        const long double xMax = rect.xMax;
-        const long double yMax = rect.yMax;
+        const WideReal xMax = rect.xMax;
+        const WideReal yMax = rect.yMax;
         return (xMax - rect.xMin) * (yMax - rect.yMin);
     }
 
-    // Evita restar dos infinitos si long double tiene el mismo rango que double.
-    static long double difference(long double left, long double right) {
+    // Evita restar dos infinitos si las coordenadas y el tipo intermedio tienen el mismo rango.
+    static WideReal difference(WideReal left, WideReal right) {
         return left == right ? 0 : left - right;
     }
 
-    static long double enlargement(const Rectangle& bounds, const Rectangle& rect) {
+    static WideReal enlargement(const Rectangle& bounds, const Rectangle& rect) {
         return difference(area(bounds.merged(rect)), area(bounds));
     }
 
-    static bool prefer(long double growth, long double surface, size_t count,
-                       long double bestGrowth, long double bestSurface, size_t bestCount) {
+    static bool prefer(WideReal growth, WideReal surface, EntryCount count,
+                       WideReal bestGrowth, WideReal bestSurface, EntryCount bestCount) {
         if (growth != bestGrowth)
             return growth < bestGrowth;
         if (surface != bestSurface)
@@ -366,10 +366,10 @@ private:
         return count < bestCount;
     }
 
-    static size_t chooseChild(const RectanglePage& page, const Rectangle& rect) {
-        size_t best = 0;
+    static EntryIndex chooseChild(const RectanglePage& page, const Rectangle& rect) {
+        EntryIndex best = 0;
         const Rectangle* bestBounds = page.boundsAt(best);
-        for (size_t i = 1; i < page.size(); ++i) {
+        for (EntryIndex i = 1; i < page.size(); ++i) {
             const Rectangle& bounds = *page.boundsAt(i);
             if (prefer(enlargement(bounds, rect), area(bounds), page.childAt(i)->size(),
                        enlargement(*bestBounds, rect), area(*bestBounds), page.childAt(best)->size())) {
@@ -380,19 +380,19 @@ private:
         return best;
     }
 
-    static long double waste(const Rectangle& first, const Rectangle& second) {
+    static WideReal waste(const Rectangle& first, const Rectangle& second) {
         return difference(area(first.merged(second)), area(first) + area(second));
     }
 
     static void split(RectanglePage& page, RectanglePage& sibling, std::vector<Group>& groups) {
-        const size_t count = page.size();
-        size_t seedA = 0;
-        size_t seedB = 1;
-        long double bestWaste = waste(*page.boundsAt(seedA), *page.boundsAt(seedB));
-        for (size_t i = 0; i < count; ++i) {
+        const EntryCount count = page.size();
+        EntryIndex seedA = 0;
+        EntryIndex seedB = 1;
+        WideReal bestWaste = waste(*page.boundsAt(seedA), *page.boundsAt(seedB));
+        for (EntryIndex i = 0; i < count; ++i) {
             groups[i] = Group::unassigned;
-            for (size_t j = i + 1; j < count; ++j) {
-                const long double candidate = waste(*page.boundsAt(i), *page.boundsAt(j));
+            for (EntryIndex j = i + 1; j < count; ++j) {
+                const WideReal candidate = waste(*page.boundsAt(i), *page.boundsAt(j));
                 if (candidate > bestWaste) {
                     bestWaste = candidate;
                     seedA = i;
@@ -405,7 +405,7 @@ private:
         groups[seedB] = Group::second;
         SplitGroup first{*page.boundsAt(seedA)};
         SplitGroup second{*page.boundsAt(seedB)};
-        for (size_t remaining = count - 2; remaining > 0; --remaining) {
+        for (EntryCount remaining = count - 2; remaining > 0; --remaining) {
             if (first.size + remaining == page.minEntries() ||
                 second.size + remaining == page.minEntries()) {
                 const Group required = first.size + remaining == page.minEntries()
@@ -416,18 +416,18 @@ private:
                 break;
             }
 
-            size_t next = 0;
-            long double growthA = 0;
-            long double growthB = 0;
-            long double bestDifference = -1;
-            for (size_t i = 0; i < count; ++i) {
+            EntryIndex next = 0;
+            WideReal growthA = 0;
+            WideReal growthB = 0;
+            WideReal bestDifference = -1;
+            for (EntryIndex i = 0; i < count; ++i) {
                 if (groups[i] != Group::unassigned)
                     continue;
                 const Rectangle& bounds = *page.boundsAt(i);
-                const long double a = enlargement(first.bounds, bounds);
-                const long double b = enlargement(second.bounds, bounds);
-                const long double delta = difference(a, b);
-                const long double gap = delta < 0 ? -delta : delta;
+                const WideReal a = enlargement(first.bounds, bounds);
+                const WideReal b = enlargement(second.bounds, bounds);
+                const WideReal delta = difference(a, b);
+                const WideReal gap = delta < 0 ? -delta : delta;
                 if (gap > bestDifference) {
                     bestDifference = gap;
                     next = i;
@@ -450,8 +450,8 @@ private:
 
         // Al quitar de mayor a menor, el intercambio con la última entrada
         // solo mueve entradas del primer grupo que ya fueron examinadas.
-        for (size_t i = count; i > 0; --i) {
-            const size_t index = i - 1;
+        for (EntryIndex i = count; i > 0; --i) {
+            const EntryIndex index = i - 1;
             if (groups[index] != Group::second)
                 continue;
             if (page.isLeaf()) {
@@ -465,7 +465,7 @@ private:
         }
     }
 
-    size_t m_capacity;
-    size_t m_size = 0;
+    EntryCount m_capacity;
+    RecordCount m_size = 0;
     RectanglePage::Child m_root;
 };

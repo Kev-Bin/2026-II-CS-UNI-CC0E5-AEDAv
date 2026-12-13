@@ -27,7 +27,7 @@ public:
      * @param capacity Máximo de entradas tras la división. El mínimo admitido es 3.
      * @param leaf Selecciona una hoja si es verdadero y una página interna si es falso.
      */
-    explicit RectanglePage(size_t capacity = 4, bool leaf = true)
+    explicit RectanglePage(EntryCount capacity = 4, bool leaf = true)
         : m_capacity(capacity < 3 ? 3 : capacity), m_leaf(leaf) {
         if (m_leaf)
             reserveEntries(m_records);
@@ -38,31 +38,31 @@ public:
     RectanglePage(const RectanglePage&) = delete;
     RectanglePage& operator=(const RectanglePage&) = delete;
 
-    size_t capacity() const { return m_capacity; }
+    EntryCount capacity() const { return m_capacity; }
     /// @brief Ocupación mínima fuera de la raíz, igual a la mitad entera de la capacidad.
-    size_t minEntries() const { return m_capacity / 2; }
-    size_t size() const { return m_leaf ? m_records.size() : m_branches.size(); }
+    EntryCount minEntries() const { return m_capacity / 2; }
+    EntryCount size() const { return m_leaf ? m_records.size() : m_branches.size(); }
     bool empty() const { return size() == 0; }
     bool isLeaf() const { return m_leaf; }
     bool isOverflow() const { return size() > m_capacity; }
 
     /// @brief Devuelve el registro de una hoja o nullptr si el índice no corresponde.
-    const Node* recordAt(size_t index) const {
+    const Node* recordAt(EntryIndex index) const {
         return index < m_records.size() ? &m_records[index] : nullptr;
     }
 
     /// @brief Devuelve un hijo prestado o nullptr si el índice no corresponde.
-    RectanglePage* childAt(size_t index) {
+    RectanglePage* childAt(EntryIndex index) {
         return index < m_branches.size() ? m_branches[index].child.get() : nullptr;
     }
 
     /// @brief Devuelve un hijo prestado de solo lectura o nullptr si el índice no corresponde.
-    const RectanglePage* childAt(size_t index) const {
+    const RectanglePage* childAt(EntryIndex index) const {
         return index < m_branches.size() ? m_branches[index].child.get() : nullptr;
     }
 
     /// @brief Devuelve el rectángulo de un registro o la envolvente de una rama.
-    const Rectangle* boundsAt(size_t index) const {
+    const Rectangle* boundsAt(EntryIndex index) const {
         if (index >= size())
             return nullptr;
         return m_leaf ? &m_records[index].getValue() : &m_branches[index].bounds;
@@ -74,7 +74,7 @@ public:
             return false;
 
         Rectangle result = *boundsAt(0);
-        for (size_t i = 1; i < size(); ++i)
+        for (EntryIndex i = 1; i < size(); ++i)
             result = result.merged(*boundsAt(i));
         out = result;
         return true;
@@ -89,7 +89,7 @@ public:
     }
 
     /// @brief Quita un registro. El último registro puede ocupar su lugar.
-    bool removeRecord(size_t index) {
+    bool removeRecord(EntryIndex index) {
         if (index >= m_records.size())
             return false;
         if (index + 1 != m_records.size())
@@ -116,7 +116,7 @@ public:
     }
 
     /// @brief Recalcula la envolvente de un hijo existente y no vacío.
-    bool refreshBounds(size_t index) {
+    bool refreshBounds(EntryIndex index) {
         if (index >= m_branches.size())
             return false;
         Branch& branch = m_branches[index];
@@ -124,7 +124,7 @@ public:
     }
 
     /// @brief Cede la propiedad de un hijo. La última rama puede ocupar su lugar.
-    Child detachChild(size_t index) {
+    Child detachChild(EntryIndex index) {
         if (index >= m_branches.size())
             return {};
 
@@ -144,12 +144,12 @@ private:
 
     template <typename Entry>
     void reserveEntries(std::vector<Entry>& entries) {
-        // Evita desbordar size_t con capacidades que el vector no puede alojar.
-        const size_t slots = m_capacity < entries.max_size() ? m_capacity + 1 : m_capacity;
+        // Evita desbordar el contador de entradas con capacidades que el vector no puede alojar.
+        const EntryCount slots = m_capacity < entries.max_size() ? m_capacity + 1 : m_capacity;
         entries.reserve(slots);
     }
 
-    size_t m_capacity;
+    EntryCount m_capacity;
     bool m_leaf;
     RectanglePage* m_parent = nullptr; ///< Padre prestado, usado para impedir ciclos.
     std::vector<Node> m_records;

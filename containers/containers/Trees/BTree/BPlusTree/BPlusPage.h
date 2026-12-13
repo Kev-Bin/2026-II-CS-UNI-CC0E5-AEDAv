@@ -47,7 +47,7 @@ public:
      * @param order Orden de la página.
      * @param leaf  true para una hoja.
      */
-    BPlusPage(size_t order, bool leaf = true) : Parent(order, leaf) {}
+    BPlusPage(Order order, bool leaf = true) : Parent(order, leaf) {}
 
     /**
      * @brief Copia profunda del subárbol, con @c next en nullptr.
@@ -96,7 +96,7 @@ public:
      * @param i Índice del hijo a partir.
      * @complexity O(m)
      */
-    void split(size_t i) {
+    void split(EntryIndex i) {
         if (this->m_leaf || i > this->m_size || this->isOverflow())
             return;
 
@@ -109,11 +109,11 @@ public:
             return;
         }
 
-        size_t  keep  = left->m_size - left->m_size / 2;
+        EntryCount keep  = left->m_size - left->m_size / 2;
         MySelf* right = new MySelf(this->m_order, true);
 
         right->m_size = left->m_size - keep;
-        for (size_t j = 0; j < right->m_size; ++j)
+        for (EntryIndex j = 0; j < right->m_size; ++j)
             right->m_data[j] = std::move(left->m_data[keep + j]);
 
         left->m_size  = keep;
@@ -135,7 +135,7 @@ public:
      * @param i Índice del separador entre los dos hijos.
      * @complexity O(m)
      */
-    void merge(size_t i) {
+    void merge(EntryIndex i) {
         if (this->m_leaf || i >= this->m_size)
             return;
 
@@ -150,7 +150,7 @@ public:
         if (left->m_size + right->m_size > this->m_order - 1)
             return;
 
-        for (size_t j = 0; j < right->m_size; ++j)
+        for (EntryIndex j = 0; j < right->m_size; ++j)
             left->m_data[left->m_size + j] = std::move(right->m_data[j]);
 
         left->m_size += right->m_size;
@@ -174,7 +174,7 @@ public:
      *         hermano quedaría bajo el mínimo.
      * @complexity O(m)
      */
-    bool borrow(size_t i, bool left) {
+    bool borrow(EntryIndex i, bool left) {
         if (this->m_leaf || i > this->m_size || (left && i == 0) || (!left && i == this->m_size))
             return false;
 

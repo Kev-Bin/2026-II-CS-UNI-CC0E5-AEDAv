@@ -21,6 +21,42 @@ using CW = wchar_t;
 using  CW = char;
 #endif
 
+// ----------------------------- Geometria ----------------------------------
+using Coord       = double;       // Coordenada de un rectangulo.
+using Area        = double;       // Area devuelta por Rectangle.
+using WideReal    = long double;  // Aritmetica de la division cuadratica.
+
+// ----------------------------- Arboles paginados ---------------------------
+using Order       = std::size_t;   // Orden de un arbol B o de una de sus paginas.
+using EntryIndex  = std::size_t;   // Posicion de un registro o rama dentro de su pagina.
+using EntryCount  = std::size_t;   // Capacidad u ocupacion de una pagina.
+using PageIndex   = std::size_t;   // Posicion de una pagina en la copia del arbol.
+using PageCount   = std::size_t;   // Cantidad de paginas de un grupo o recorrido.
+using Depth       = std::size_t;   // Nivel de una pagina o longitud de un camino.
+using RecordCount = std::size_t;   // Cantidad de registros almacenados.
+
+// ----------------------------- Visualizadores -----------------------------
+using SceneUnit  = double;         // Posicion o distancia en unidades de la escena.
+using ViewScale  = double;         // Escala de una camara ortografica.
+using ViewRatio  = double;         // Posicion normalizada en un panel.
+using ColorValue = double;         // Componente RGB.
+using LineWidth  = float;          // Grosor de un trazo en VTK.
+using FontSize   = int;            // Tamano de texto en VTK.
+using Pixel      = int;            // Posicion o dimension en pixeles usada por VTK.
+using EventId    = unsigned long;  // Tipo de evento de VTK.
+using ObserverId = unsigned long;  // Identificador para retirar un observador de VTK.
+using StepIndex  = std::size_t;     // Posicion en una secuencia de pasos.
+using TabIndex   = std::size_t;     // Posicion de una pestana en el visor.
+using InputChar  = char;           // Caracter de teclado o de un argumento de consola.
+using ArgCount   = int;            // Numero de argumentos de main.
+using ExitCode   = int;            // Codigo de salida de main.
+
+// ----------------------------- Pruebas de arboles B ------------------------
+using KeySum      = long long;     // Suma de claves de prueba.
+using WorkerId    = int;           // Identificador de un hilo de prueba.
+using WorkerCount = int;           // Numero de hilos de prueba.
+using CopyCount   = std::size_t;   // Numero de copias verificadas.
+
 // ----------------------------- Spreadsheet --------------------------------
 // Tipos usados por la hoja de calculo (Spreadsheet, Cell, ExpressionTree).
 using ss_number        = double;                               // valor numerico de una celda / formula

@@ -20,12 +20,12 @@
 
 namespace {
 
-using Tree = BTree<BTreeAscTraits<int>>;
-using PlusTree = BPlusTree<BPlusTreeAscTraits<int>>;
-using StarTree = BStarTree<BStarTreeAscTraits<int>>;
+using Tree = BTree<BTreeAscTraits<TX>>;
+using PlusTree = BPlusTree<BPlusTreeAscTraits<TX>>;
+using StarTree = BStarTree<BStarTreeAscTraits<TX>>;
 using Trees = std::variant<Tree, PlusTree, StarTree>;
-using Snapshot = BTreeSnapshot<int, Ref>;
-using RebalanceTrace = BTreeRebalanceTrace<int, Ref>;
+using Snapshot = BTreeSnapshot<TX, Ref>;
+using RebalanceTrace = BTreeRebalanceTrace<TX, Ref>;
 
 enum class TreeType { Classic, Plus, Star };
 
@@ -39,7 +39,7 @@ Trees makeTree(TreeType type) {
 
 struct Operation {
     bool insert;
-    int value;
+    TX value;
     Ref ref;
 
     void apply(Trees& trees) const {
@@ -98,7 +98,7 @@ TreeFrame makeFrame(const std::string& operation, const Snapshot& snapshot, bool
 }
 
 bool verify(const std::vector<std::pair<std::string, Snapshot>>& demo) {
-    using Entries = std::vector<std::pair<int, Ref>>;
+    using Entries = std::vector<std::pair<TX, Ref>>;
     const auto& empty = demo[0].second;
     const auto& single = demo[1].second;
     const auto& split = demo[3].second;
@@ -108,7 +108,7 @@ bool verify(const std::vector<std::pair<std::string, Snapshot>>& demo) {
         single.pages[0].entries != Entries{{10, 1}} ||
         split.order != 3 || split.root != 0 || split.pages.size() != 3 ||
         split.pages[0].entries != Entries{{20, 2}} ||
-        split.pages[0].children != std::vector<std::size_t>{1, 2} ||
+        split.pages[0].children != std::vector<PageIndex>{1, 2} ||
         split.pages[1].entries != Entries{{10, 1}} ||
         split.pages[2].entries != Entries{{30, 3}} ||
         merged.root != 0 || merged.pages.size() != 1 ||
@@ -134,19 +134,19 @@ class TreePlayback {
     std::vector<Operation> operations;
     std::vector<std::pair<std::string, Snapshot>> history;
     std::vector<RebalanceTrace> repairs;
-    std::size_t step = 0;
+    StepIndex step = 0;
     Ref nextRef = 1;
-    std::optional<std::pair<std::size_t, std::size_t>> selection;
+    std::optional<std::pair<PageIndex, EntryIndex>> selection;
     std::string typed;
     std::string typedRef;
     bool editingRef = false;
     std::string message;
 
     struct Search {
-        int value;
+        TX value;
         std::optional<Ref> reference;
         TreeSearchTrace trace;
-        std::size_t visible;
+        PageCount visible;
         bool playing;
 
         bool finished() const { return visible == trace.pages.size(); }
@@ -154,7 +154,7 @@ class TreePlayback {
     std::optional<Search> search;
 
     struct RepairPlayback {
-        std::size_t frame = 0;
+        StepIndex frame = 0;
         bool playing = true;
     };
     std::optional<RepairPlayback> repair;
@@ -174,7 +174,7 @@ class TreePlayback {
         for (const auto& trace : repairs) {
             if (!trace.complete || trace.frames.size() % 2 != 0)
                 return false;
-            for (size_t i = 0; i < trace.frames.size(); i += 2) {
+            for (StepIndex i = 0; i < trace.frames.size(); i += 2) {
                 const auto& before = trace.frames[i];
                 const auto& after = trace.frames[i + 1];
                 if (!before.before || after.before || before.event != after.event ||
@@ -237,8 +237,8 @@ class TreePlayback {
         repair.reset();
     }
 
-    std::optional<int> readKey() {
-        int value{};
+    std::optional<TX> readKey() {
+        TX value{};
         const auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), value);
         if (error != std::errc{} || end != typed.data() + typed.size()) {
             message = "Escribe un entero valido.";
@@ -272,7 +272,7 @@ class TreePlayback {
         const auto compare = std::visit([](const auto& model) { return model.getComp(); }, tree);
         auto trace = traceTreeSearch(history[step].second, *value, compare, type == TreeType::Plus, reference);
         const auto pageCount = trace.pages.size();
-        search = Search{*value, reference, std::move(trace), std::min(pageCount, std::size_t{1}), pageCount > 1};
+        search = Search{*value, reference, std::move(trace), std::min(pageCount, PageCount{1}), pageCount > 1};
         selection.reset();
     }
 
@@ -293,8 +293,8 @@ class TreePlayback {
 
     void updatePanel() {
         const auto& snapshot = history[step].second;
-        const std::array<const char*, 3> names{"B", "B+", "B*"};
-        const std::string title = std::string(names[static_cast<std::size_t>(type)]) +
+        const std::array names{"B", "B+", "B*"};
+        const std::string title = std::string(names[static_cast<TabIndex>(type)]) +
             "  (orden " + std::to_string(snapshot.order) + ")   |   Paso " +
             std::to_string(step) + " de " +
             std::to_string(operations.size()) + "   |   " + history[step].first;
@@ -350,14 +350,14 @@ public:
                     nextRef = operation.ref + 1;
             }
         } else {
-            const int last = type == TreeType::Plus ? 8 : 12;
-            for (int value = 1; value <= last; ++value)
+            const TX last = type == TreeType::Plus ? 8 : 12;
+            for (TX value = 1; value <= last; ++value)
                 append({true, value, nextRef++});
             if (type == TreeType::Plus) {
-                for (int value : {5, 8, 1, 2, 6})
+                for (TX value : {5, 8, 1, 2, 6})
                     append({false, value, value});
             } else {
-                for (int value : {12, 11, 1, 6, 2, 9})
+                for (TX value : {12, 11, 1, 6, 2, 9})
                     append({false, value, value});
             }
         }
@@ -386,10 +386,10 @@ public:
             input.Render();
             return;
         }
-        std::span<const std::size_t> visited;
-        std::optional<std::pair<std::size_t, std::size_t>> match;
+        std::span<const PageIndex> visited;
+        std::optional<std::pair<PageIndex, EntryIndex>> match;
         if (search) {
-            visited = std::span<const std::size_t>{search->trace.pages}.first(search->visible);
+            visited = std::span<const PageIndex>{search->trace.pages}.first(search->visible);
             if (search->finished())
                 match = search->trace.match;
         }
@@ -401,7 +401,7 @@ public:
     void click() {
         if (repair)
             return;
-        const int* position = input.GetEventPosition();
+        const Pixel* position = input.GetEventPosition();
         selection = view.pick(position[0], position[1]);
         message.clear();
         draw();
@@ -502,7 +502,7 @@ public:
             if (field.empty())
                 field.push_back('-');
         } else {
-            const char digit = input.GetKeyCode();
+            const InputChar digit = input.GetKeyCode();
             if (digit < '0' || digit > '9' || field.size() >= (editingRef ? 20u : 11u))
                 return;
             field.push_back(digit);
@@ -573,7 +573,7 @@ public:
         key();
         auto entries = history[step].second.pages[0].entries;
         std::sort(entries.begin(), entries.end());
-        if (history.size() != 3 || entries != std::vector<std::pair<int, Ref>>{{10, 1}, {10, insertedRef}})
+        if (history.size() != 3 || entries != std::vector<std::pair<TX, Ref>>{{10, 1}, {10, insertedRef}})
             return false;
 
         input.SetKeyEventInformation(0, 0, '1', 0, "1");
@@ -599,10 +599,10 @@ public:
         auto* renderer = input.FindPokedRenderer(input.GetSize()[0] / 2, input.GetSize()[1] / 2);
         renderer->SetWorldPoint(root.x - root.width / 2 + treeCellWidth / 2, root.y, 0, 1);
         renderer->WorldToDisplay();
-        const double* point = renderer->GetDisplayPoint();
-        input.SetEventPosition(static_cast<int>(point[0]), static_cast<int>(point[1]));
+        const auto* point = renderer->GetDisplayPoint();
+        input.SetEventPosition(static_cast<Pixel>(point[0]), static_cast<Pixel>(point[1]));
         click();
-        if (selection != std::pair{std::size_t{0}, std::size_t{0}})
+        if (selection != std::pair{PageIndex{0}, EntryIndex{0}})
             return false;
 
         const auto removed = history[step].second.pages[0].entries[0];
@@ -615,7 +615,7 @@ public:
     bool verifyVariant() {
         if (!verifyRepairs())
             return false;
-        using Entry = std::pair<int, Ref>;
+        using Entry = std::pair<TX, Ref>;
         std::vector<Entry> expected;
         bool multipleLeaves = false;
         for (step = 1; step < history.size(); ++step) {
@@ -628,8 +628,8 @@ public:
 
             const auto& snapshot = history[step].second;
             std::vector<Entry> actual;
-            std::vector<std::size_t> leaves;
-            for (std::size_t i = 0; i < snapshot.pages.size(); ++i) {
+            std::vector<PageIndex> leaves;
+            for (PageIndex i = 0; i < snapshot.pages.size(); ++i) {
                 const auto& page = snapshot.pages[i];
                 if (page.children.empty())
                     leaves.push_back(i);
@@ -639,8 +639,8 @@ public:
             std::sort(actual.begin(), actual.end());
             if (actual != expected)
                 return false;
-            for (int key = 0; key <= 13; ++key) {
-                const auto trace = traceTreeSearch(snapshot, key, std::less<int>{},
+            for (TX key = 0; key <= 13; ++key) {
+                const auto trace = traceTreeSearch(snapshot, key, std::less<TX>{},
                                                    type == TreeType::Plus);
                 const bool present = std::ranges::any_of(expected, [key](const Entry& entry) {
                     return entry.first == key;
@@ -657,7 +657,7 @@ public:
             }
             multipleLeaves |= leaves.size() > 1;
             if (type == TreeType::Plus) {
-                for (std::size_t i = 0; i < leaves.size(); ++i) {
+                for (PageIndex i = 0; i < leaves.size(); ++i) {
                     const auto next = i + 1 < leaves.size()
                         ? std::optional{leaves[i + 1]} : std::nullopt;
                     if (snapshot.pages[leaves[i]].nextLeaf != next)
@@ -665,7 +665,7 @@ public:
                 }
             }
             const auto& frames = repairs[step - 1].frames;
-            for (std::size_t i = 0; i < frames.size(); ++i) {
+            for (StepIndex i = 0; i < frames.size(); ++i) {
                 repair = RepairPlayback{i, false};
                 refit();
                 draw();
@@ -683,13 +683,13 @@ public:
         typed = "7";
         insert();
         const auto& snapshot = history[step].second;
-        for (std::size_t i = 0; i < snapshot.pages.size(); ++i) {
+        for (PageIndex i = 0; i < snapshot.pages.size(); ++i) {
             const auto& page = snapshot.pages[i];
             if (type == TreeType::Plus && !page.children.empty())
                 continue;
             const auto cell = std::find(page.entries.begin(), page.entries.end(), Entry{7, insertedRef});
             if (cell != page.entries.end()) {
-                selection = std::pair{i, static_cast<std::size_t>(cell - page.entries.begin())};
+                selection = std::pair{i, static_cast<EntryIndex>(cell - page.entries.begin())};
                 break;
             }
         }
@@ -716,7 +716,7 @@ public:
         if (duplicateSnapshot.pages.size() <= 1)
             return false;
         for (Ref ref = 1; ref <= 13; ++ref) {
-            const auto trace = traceTreeSearch(duplicateSnapshot, 7, std::less<int>{},
+            const auto trace = traceTreeSearch(duplicateSnapshot, 7, std::less<TX>{},
                                                type == TreeType::Plus, ref);
             if (trace.match.has_value() != (ref <= 12))
                 return false;
@@ -734,7 +734,7 @@ class TreeTabs {
     TreeView& view;
     vtkRenderWindowInteractor& input;
     std::array<TreePlayback, 3> sessions;
-    std::size_t active = 0;
+    TabIndex active = 0;
 
 public:
     TreeTabs(TreeView& view, vtkRenderWindowInteractor& input)
@@ -744,7 +744,7 @@ public:
             {view, input, TreeType::Star}
         }} {}
 
-    void show(std::size_t tab) {
+    void show(TabIndex tab) {
         active = tab;
         view.showActiveTab(active);
         sessions[active].refit();
@@ -773,11 +773,11 @@ public:
     }
 
     void click() {
-        const int* position = input.GetEventPosition();
-        const double height = input.GetSize()[1];
+        const Pixel* position = input.GetEventPosition();
+        const Pixel height = input.GetSize()[1];
         if (position[1] >= height * treeHeaderStart) {
             if (position[0] >= treeTabLeft) {
-                const auto tab = static_cast<std::size_t>((position[0] - treeTabLeft) / treeTabWidth);
+                const auto tab = static_cast<TabIndex>((position[0] - treeTabLeft) / treeTabWidth);
                 if (tab < sessions.size())
                     show(tab);
             }
@@ -813,7 +813,7 @@ vtkStandardNewMacro(TreeInputStyle);
 
 } // namespace
 
-int main(int argc, char** argv) {
+ExitCode main(ArgCount argc, InputChar** argv) {
     const bool test = argc == 2 && std::string_view(argv[1]) == "--smoke-test";
     vtkNew<vtkRenderer> renderer;
     vtkNew<vtkRenderer> header;

@@ -34,7 +34,7 @@ public:
 private:
 
     PagePtr m_page  = nullptr;  ///< Hoja actual; nullptr al terminar.
-    size_t  m_index = 0;        ///< Índice de la clave actual en @c m_page.
+    EntryIndex  m_index = 0;        ///< Índice de la clave actual en @c m_page.
 
     /// @brief Si el índice pasó el final de la hoja, salta a la siguiente hoja no vacía y actualiza el puntero.
     void settle() {

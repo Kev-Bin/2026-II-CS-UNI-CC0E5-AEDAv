@@ -3,8 +3,8 @@
  * @brief Árbol B*: árbol B con páginas llenas al menos en 2/3.
  *
  * @code
- * BStarTree<BStarTreeAscTraits<int>> arbol(7);   // máx. 6 claves, mín. 4, raíz hasta 8
- * for (int v = 1; v <= 20; ++v)
+ * BStarTree<BStarTreeAscTraits<TX>> arbol(7);   // máx. 6 claves, mín. 4, raíz hasta 8
+ * for (TX v = 1; v <= 20; ++v)
  *     arbol.push(v, v);
  * std::cout << arbol;
  * @endcode
@@ -101,7 +101,7 @@ protected:
      * @param page  Página actual del descenso.
      */
     void pushInto(const value_type& value, Ref ref, Page* page) {
-        size_t i = page->findPlace(value, m_comp);
+        EntryIndex i = page->findPlace(value, m_comp);
 
         if (page->isLeaf()) {
             page->insert(i, Node(value, ref));
@@ -124,8 +124,8 @@ protected:
      * @param parent Página padre.
      * @param i      Índice del hijo desbordado.
      */
-    void fixOverflow(Page* parent, size_t i) {
-        size_t n = maxKeys();
+    void fixOverflow(Page* parent, EntryIndex i) {
+        EntryCount n = maxKeys();
 
         if (i > 0 && parent->child(i - 1)->size() < n)
             redistribute(parent, i - 1, 2, 2, m_order);
@@ -147,8 +147,8 @@ protected:
      * @param parent Página padre.
      * @param i      Índice del hijo a reparar.
      */
-    void fixUnderflow(Page* parent, size_t i) override {
-        size_t min = minKeys();
+    void fixUnderflow(Page* parent, EntryIndex i) override {
+        EntryCount min = minKeys();
 
         if (parent->child(i)->size() >= min)
             return;
@@ -166,10 +166,10 @@ protected:
         // Al menos 3 hijos: ventana de 3 que contiene a i. Si entre los 3
         // alcanzan para 3 paginas al minimo se reparte; si no, 3 -> 2.
         if (parent->size() >= 2) {
-            size_t w = i == 0 ? 0 : (i == parent->size() ? i - 2 : i - 1);
-            size_t total = 0;
+            EntryIndex w = i == 0 ? 0 : (i == parent->size() ? i - 2 : i - 1);
+            EntryCount total = 0;
 
-            for (size_t k = w; k < w + 3; ++k)
+            for (EntryIndex k = w; k < w + 3; ++k)
                 total += parent->child(k)->size();
 
             redistribute(parent, w, 3, total >= 3 * min ? 3 : 2, m_order);
@@ -189,7 +189,7 @@ protected:
      * @param to Número de hijos después de la redistribución.
      * @param order Orden de las páginas resultantes.
      */
-    void redistribute(Page* parent, size_t first, size_t from, size_t to, size_t order) {
+    void redistribute(Page* parent, EntryIndex first, PageCount from, PageCount to, Order order) {
         auto event = BTreeRebalance::redistribute;
         if (from < to)
             event = BTreeRebalance::split;
@@ -206,7 +206,7 @@ public:
      * @brief Crea un árbol vacío.
      * @param order Orden @c m; valores menores a 3 se ajustan a 3.
      */
-    BStarTree(size_t order = 3) : Parent(order) {}
+    BStarTree(Order order = 3) : Parent(order) {}
 
     /// @brief Copia profunda. @param another Árbol a copiar.
     BStarTree(const BStarTree& another) : Parent(another) {}
@@ -229,17 +229,17 @@ public:
      * @param values Pares (valor, Ref).
      * @param order  Orden @c m del árbol.
      */
-    BStarTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = 3) : Parent(order) {
+    BStarTree(std::initializer_list<std::pair<value_type, Ref>> values, Order order = 3) : Parent(order) {
         for (const auto& [value, ref] : values)
             this->push(value, ref);
     }
 
     /// @brief Máximo de claves de una página que no es raíz (@c m - 1). @return El máximo.
-    size_t maxKeys()    const { return m_order - 1; }
+    EntryCount maxKeys()    const { return m_order - 1; }
     /// @brief Mínimo de claves de una página que no es raíz: ⌊2(m-1)/3⌋. @return El mínimo.
-    size_t minKeys()    const { return 2 * (m_order - 1) / 3; }
+    EntryCount minKeys()    const { return 2 * (m_order - 1) / 3; }
     /// @brief Orden de la página raíz: admite hasta 2 · minKeys() claves. @return 2 · minKeys() + 1.
-    size_t rootOrder()  const { return 2 * minKeys() + 1; }
+    Order rootOrder()  const { return 2 * minKeys() + 1; }
 };
 
 #endif // __BSTARTREE_H__

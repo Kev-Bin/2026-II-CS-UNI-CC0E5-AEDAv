@@ -48,8 +48,8 @@ public:
 
 protected:
 
-    size_t m_order      = 0;        ///< Orden @c m: máximo @c m - 1 claves y @c m hijos.
-    size_t m_size       = 0;        ///< Cantidad de claves almacenadas.
+    Order m_order      = 0;        ///< Orden @c m: máximo @c m - 1 claves y @c m hijos.
+    EntryCount m_size       = 0;        ///< Cantidad de claves almacenadas.
     bool m_leaf         = true;     ///< true si la página no tiene hijos.
     Node* m_data        = nullptr;  ///< Claves ordenadas (capacidad @c m_order).
     MySelf** m_children = nullptr;  ///< Hijos (capacidad @c m_order + 1); nulos en una hoja.
@@ -62,7 +62,7 @@ public:
      * @param leaf  true para una hoja, false para una página interna.
      * @complexity O(m)
      */
-    BTreePage(size_t order, bool leaf = true) : m_order(order < 3 ? 3 : order), m_leaf(leaf) {
+    BTreePage(Order order, bool leaf = true) : m_order(order < 3 ? 3 : order), m_leaf(leaf) {
         m_data = new Node[m_order];
         m_children  = new MySelf*[m_order + 1]();
     }
@@ -76,11 +76,11 @@ public:
         m_data = new Node[m_order];
         m_children  = new MySelf*[m_order + 1]();
 
-        for (size_t i = 0; i < m_size; ++i)
+        for (EntryIndex i = 0; i < m_size; ++i)
             m_data[i] = another.m_data[i];
 
         if (!m_leaf)
-            for (size_t i = 0; i <= m_size; ++i)
+            for (EntryIndex i = 0; i <= m_size; ++i)
                 if (another.m_children[i])
                     m_children[i] = new MySelf(*another.m_children[i]);
     }
@@ -113,7 +113,7 @@ public:
     /// @brief Libera las claves y, recursivamente, todos los hijos.
     virtual ~BTreePage() {
         if (m_children)
-            for (size_t i = 0; i <= m_size; ++i)
+            for (EntryIndex i = 0; i <= m_size; ++i)
                 delete m_children[i];
 
         delete[] m_children;
@@ -121,9 +121,9 @@ public:
     }
 
     /// @brief Orden @c m de la página. @return El orden.
-    size_t order()      const { return m_order; }
+    Order order()      const { return m_order; }
     /// @brief Cantidad de claves. @return El número de claves.
-    size_t size()       const { return m_size; }
+    EntryCount size()       const { return m_size; }
 
     /// @brief Indica si la página no tiene claves. @return true si está vacía.
     bool empty()        const { return m_size == 0; }
@@ -140,18 +140,18 @@ public:
      * @param i Índice del hijo (0..size()).
      * @return El hijo, o nullptr si @p i está fuera de rango o la página es hoja.
      */
-    MySelf*         child(size_t i)         { return i <= m_size ? m_children[i] : nullptr; }
-    /// @copydoc child(size_t)
-    const MySelf*   child(size_t i) const   { return i <= m_size ? m_children[i] : nullptr; }
+    MySelf*         child(EntryIndex i)         { return i <= m_size ? m_children[i] : nullptr; }
+    /// @copydoc child(EntryIndex)
+    const MySelf*   child(EntryIndex i) const   { return i <= m_size ? m_children[i] : nullptr; }
 
     /**
      * @brief Clave en la posición @p i (sin control de rango).
      * @param i Índice de la clave (0..size()-1).
      * @return Referencia a la clave.
      */
-    Node&       operator[](size_t i)        { return m_data[i]; }
-    /// @copydoc operator[](size_t)
-    const Node& operator[](size_t i) const  { return m_data[i]; }
+    Node&       operator[](EntryIndex i)        { return m_data[i]; }
+    /// @copydoc operator[](EntryIndex)
+    const Node& operator[](EntryIndex i) const  { return m_data[i]; }
 
     /**
      * @brief Reemplaza el hijo @p i sin liberar el anterior.
@@ -161,7 +161,7 @@ public:
      * @param i    Índice del hijo (0..size()).
      * @param page Nueva página hija (puede ser nullptr).
      */
-    void setChild(size_t i, MySelf* page) {
+    void setChild(EntryIndex i, MySelf* page) {
         if (i > m_size || m_leaf)
             return;
 
@@ -183,11 +183,11 @@ public:
      * @complexity O(log m)
      */
     template <typename Compare>
-    size_t findPlace(const value_type& value, const Compare& comp) const {
-        size_t l = 0, r = m_size;
+    EntryIndex findPlace(const value_type& value, const Compare& comp) const {
+        EntryIndex l = 0, r = m_size;
 
         while (l < r) {
-            size_t mid = l + (r - l) / 2;
+            EntryIndex mid = l + (r - l) / 2;
             if (comp(value, m_data[mid].getValue()))
                 r = mid;
             else
@@ -209,16 +209,16 @@ public:
      *              @p i + 1); true: queda a la izquierda (índice @p i).
      * @complexity O(m)
      */
-    void insert(size_t i, const Node& node, MySelf* child = nullptr, bool left = false) {
+    void insert(EntryIndex i, const Node& node, MySelf* child = nullptr, bool left = false) {
         if (i > m_size || isOverflow() || (m_leaf && child))
             return;
 
-        size_t c = left ? i : i + 1;
+        EntryIndex c = left ? i : i + 1;
 
-        for (size_t j = m_size; j > i; --j)
+        for (EntryIndex j = m_size; j > i; --j)
             m_data[j] = m_data[j - 1];
 
-        for (size_t j = m_size + 1; j > c; --j)
+        for (EntryIndex j = m_size + 1; j > c; --j)
             m_children[j] = m_children[j - 1];
 
         m_data[i] = node;
@@ -237,16 +237,16 @@ public:
      * @return La clave quitada, o un Node por defecto si @p i no existe.
      * @complexity O(m)
      */
-    Node remove(size_t i, bool left = false) {
+    Node remove(EntryIndex i, bool left = false) {
         if (i >= m_size)
             return Node();
 
-        size_t c   = left ? i : i + 1;
+        EntryIndex c   = left ? i : i + 1;
         Node out = m_data[i];
 
-        for (size_t j = i; j + 1 < m_size; ++j)
+        for (EntryIndex j = i; j + 1 < m_size; ++j)
             m_data[j] = m_data[j + 1];
-        for (size_t j = c; j < m_size; ++j)
+        for (EntryIndex j = c; j < m_size; ++j)
             m_children[j] = m_children[j + 1];
 
         m_children[m_size] = nullptr;
@@ -265,19 +265,19 @@ public:
      * @param i Índice del hijo a partir.
      * @complexity O(m)
      */
-    void split(size_t i) {
+    void split(EntryIndex i) {
         if (m_leaf || i > m_size || isOverflow() || !m_children[i] || !m_children[i]->isOverflow())
             return;
 
         MySelf* left = m_children[i];
-        size_t  mid = m_order / 2;
+        EntryIndex  mid = m_order / 2;
         MySelf* right = new MySelf(m_order, left->m_leaf);
 
         right->m_size = left->m_size - mid - 1;
-        for (size_t j = 0; j < right->m_size; ++j)
+        for (EntryIndex j = 0; j < right->m_size; ++j)
             right->m_data[j] = std::move(left->m_data[mid + 1 + j]);
 
-        for (size_t j = 0; j <= right->m_size; ++j)
+        for (EntryIndex j = 0; j <= right->m_size; ++j)
             right->m_children[j] = std::exchange(left->m_children[mid + 1 + j], nullptr);
 
         left->m_size = mid;
@@ -294,7 +294,7 @@ public:
      * @param i Índice del separador entre los dos hijos.
      * @complexity O(m)
      */
-    void merge(size_t i) {
+    void merge(EntryIndex i) {
         if (m_leaf || i >= m_size)
             return;
 
@@ -306,10 +306,10 @@ public:
 
         left.m_data[left.m_size] = remove(i);
 
-        for (size_t j = 0; j < right.m_size; ++j)
+        for (EntryIndex j = 0; j < right.m_size; ++j)
             left.m_data[left.m_size + 1 + j] = std::move(right.m_data[j]);
 
-        for (size_t j = 0; j <= right.m_size; ++j)
+        for (EntryIndex j = 0; j <= right.m_size; ++j)
             left.m_children[left.m_size + 1 + j] = std::exchange(right.m_children[j], nullptr);
 
         left.m_size  += 1 + right.m_size;
@@ -329,7 +329,7 @@ public:
      *         hermano quedaría bajo el mínimo.
      * @complexity O(m)
      */
-    bool borrow(size_t i, bool left) {
+    bool borrow(EntryIndex i, bool left) {
         if (m_leaf || i > m_size || (left && i == 0) || (!left && i == m_size))
             return false;
 

@@ -117,7 +117,7 @@ using BStarDesc = BStarTree<BStarTreeDescTraits<TX>>;
 void TestBStarParams() {
     Section("PARAMETROS DEL B*TREE");
 
-    for (size_t order : {3, 4, 7, 10}) {
+    for (Order order : {3, 4, 7, 10}) {
         BStarAsc tree(order);
         cout << "Orden " << order << ": max " << tree.maxKeys()
              << ", min " << tree.minKeys() << ", raiz max " << 2 * tree.minKeys() << endl;
@@ -266,9 +266,9 @@ void TestBPlusDuplicates() {
 // Recorre la cadena de hojas: cantidad, suma, suma de los valores menores a
 // 'below' y si sale ordenado.
 struct LeafScan {
-    size_t    count   = 0;
-    long long sum     = 0;
-    long long baseSum = 0;
+    RecordCount count   = 0;
+    KeySum sum     = 0;
+    KeySum baseSum = 0;
     bool      ordered = true;
 };
 
@@ -291,7 +291,7 @@ LeafScan ScanLeaves(BPlusAsc& tree, TX below = 0) {
     return scan;
 }
 
-void ReportScan(const string& label, const LeafScan& scan, size_t count, long long sum) {
+void ReportScan(const string& label, const LeafScan& scan, RecordCount count, KeySum sum) {
     bool ok = scan.ordered && scan.count == count && scan.sum == sum;
     cout << label << ": " << scan.count << " de " << count << " elementos, suma "
          << scan.sum << " de " << sum << ", ordenado: " << scan.ordered
@@ -305,30 +305,30 @@ void TestBPlusConcurrency() {
     Section("PRUEBAS DE CONCURRENCIA");
 
     const TX  N        = 4000;
-    const int NThreads = 4;
+    const WorkerCount NThreads = 4;
     BPlusAsc  tree(4);
 
     auto runWorkers = [&](auto work) {
         thread workers[NThreads];
-        for (int t = 0; t < NThreads; ++t)
+        for (WorkerId t = 0; t < NThreads; ++t)
             workers[t] = thread(work, t);
         for (auto& worker : workers)
             worker.join();
     };
 
-    runWorkers([&](int t) {
+    runWorkers([&](WorkerId t) {
         for (TX v = t; v < N; v += NThreads)
             tree.push(v, v);
     });
 
-    long long allSum = 0, oddSum = 0;
+    KeySum allSum = 0, oddSum = 0;
     for (TX v = 0; v < N; ++v) {
         allSum += v;
         if (v % 2) oddSum += v;
     }
     ReportScan(to_string(NThreads) + " hilos haciendo push", ScanLeaves(tree), N, allSum);
 
-    runWorkers([&](int t) {
+    runWorkers([&](WorkerId t) {
         for (TX v = t; v < N; v += NThreads)
             if (v % 2 == 0)
                 tree.remove(v, v);
@@ -341,22 +341,22 @@ void TestBPlusConcurrency() {
     // N/2 + NThreads * Batch. Sin bloquear el origen al copiar, la copia lee
     // paginas a medio partir o fusionar y esto falla (o el programa se cae).
     const TX     Batch  = 50;
-    const size_t Copies = 500;
+    const CopyCount Copies = 500;
     atomic<bool> done{false};
-    size_t badCopies = 0;
+    CopyCount badCopies = 0;
 
     thread copier([&] {
-        for (size_t c = 0; c < Copies; ++c) {
+        for (CopyCount c = 0; c < Copies; ++c) {
             BPlusAsc snapshot(tree);
             LeafScan scan = ScanLeaves(snapshot, N);
             if (!scan.ordered || scan.baseSum != oddSum ||
-                scan.count < size_t(N / 2) || scan.count > size_t(N / 2 + NThreads * Batch))
+                scan.count < static_cast<RecordCount>(N / 2) || scan.count > static_cast<RecordCount>(N / 2 + NThreads * Batch))
                 ++badCopies;
         }
         done = true;
     });
 
-    runWorkers([&](int t) {
+    runWorkers([&](WorkerId t) {
         while (!done) {
             for (TX j = 0; j < Batch; ++j)
                 tree.push(N + t + NThreads * j, j);

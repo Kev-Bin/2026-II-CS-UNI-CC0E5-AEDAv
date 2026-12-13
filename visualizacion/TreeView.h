@@ -14,17 +14,17 @@
 #include <string>
 #include <vector>
 
-inline constexpr double treeHeaderStart = 0.91;
-inline constexpr int treeTabLeft = 16;
-inline constexpr int treeTabWidth = 112;
+inline constexpr ViewRatio treeHeaderStart = 0.91;
+inline constexpr Pixel treeTabLeft = 16;
+inline constexpr Pixel treeTabWidth = 112;
 
 /// @brief Datos de una escena del árbol. Todos los vectores comparten el índice de página.
 struct TreeFrame {
     std::string operation; ///< Descripción del estado u operación.
     std::vector<TreePagePosition> positions; ///< Centros y anchos calculados por layoutTree().
     std::vector<std::vector<std::string>> keys; ///< Etiquetas de las celdas por página.
-    std::vector<std::vector<std::size_t>> children; ///< Hijos por página.
-    std::vector<std::optional<std::size_t>> nextLeaves; ///< Enlaces entre hojas cuando existen.
+    std::vector<std::vector<PageIndex>> children; ///< Hijos por página.
+    std::vector<std::optional<PageIndex>> nextLeaves; ///< Enlaces entre hojas cuando existen.
 };
 
 /// @brief Presenta el árbol y permite identificar la celda elegida con el ratón.
@@ -35,7 +35,7 @@ class TreeView {
     vtkSmartPointer<vtkTextActor> selectionLabel;
     vtkSmartPointer<vtkTextActor> notice;
     std::array<vtkSmartPointer<vtkTextActor>, 3> tabs;
-    std::map<const vtkActor*, std::pair<std::size_t, std::size_t>> cells;
+    std::map<const vtkActor*, std::pair<PageIndex, EntryIndex>> cells;
 
 public:
     /**
@@ -56,10 +56,10 @@ public:
      * @param affected Páginas afectadas por la reparación que se muestra.
      */
     void draw(const TreeFrame& frame,
-              std::optional<std::pair<std::size_t, std::size_t>> selection,
-              std::span<const std::size_t> visited,
-              std::optional<std::pair<std::size_t, std::size_t>> match,
-              std::span<const std::size_t> affected = {});
+              std::optional<std::pair<PageIndex, EntryIndex>> selection,
+              std::span<const PageIndex> visited,
+              std::optional<std::pair<PageIndex, EntryIndex>> match,
+              std::span<const PageIndex> affected = {});
     /**
      * @brief Actualiza los textos del panel inferior.
      * @param title Título de la operación.
@@ -75,7 +75,7 @@ public:
      * @param y Coordenada vertical del evento VTK en píxeles.
      * @return Par (página, ranura) si se eligió una celda.
      */
-    std::optional<std::pair<std::size_t, std::size_t>> pick(int x, int y);
+    std::optional<std::pair<PageIndex, EntryIndex>> pick(Pixel x, Pixel y);
     /// @brief Resalta la pestaña activa. @param active Índice de la pestaña, de 0 a 2.
-    void showActiveTab(std::size_t active);
+    void showActiveTab(TabIndex active);
 };

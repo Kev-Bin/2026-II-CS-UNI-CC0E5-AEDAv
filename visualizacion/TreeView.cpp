@@ -13,7 +13,7 @@
 
 namespace {
 
-vtkSmartPointer<vtkTextActor> footerText(vtkRenderer& footer, int x, int y, int size) {
+vtkSmartPointer<vtkTextActor> footerText(vtkRenderer& footer, Pixel x, Pixel y, FontSize size) {
     auto text = vtkSmartPointer<vtkTextActor>::New();
     text->SetPosition(x, y);
     text->PickableOff();
@@ -24,7 +24,7 @@ vtkSmartPointer<vtkTextActor> footerText(vtkRenderer& footer, int x, int y, int 
     return text;
 }
 
-void drawLine(vtkRenderer& renderer, double x1, double y1, double x2, double y2,
+void drawLine(vtkRenderer& renderer, SceneUnit x1, SceneUnit y1, SceneUnit x2, SceneUnit y2,
               bool leafLink = false) {
     vtkNew<vtkLineSource> line;
     line->SetPoint1(x1, y1, 0);
@@ -44,22 +44,22 @@ void drawLine(vtkRenderer& renderer, double x1, double y1, double x2, double y2,
 
 void drawLeafLink(vtkRenderer& renderer, const TreePagePosition& from,
                   const TreePagePosition& to) {
-    const double start = from.x + from.width / 2 + 0.05;
-    const double end = to.x - to.width / 2 - 0.05;
-    const double length = end - start;
-    const double tip = std::min(0.12, length / 3);
-    for (int i = 0; i < 3; ++i) {
-        const double dash = start + i * length / 3;
+    const SceneUnit start = from.x + from.width / 2 + 0.05;
+    const SceneUnit end = to.x - to.width / 2 - 0.05;
+    const SceneUnit length = end - start;
+    const SceneUnit tip = std::min(0.12, length / 3);
+    for (SceneUnit offset : {0.0, length / 3, 2 * length / 3}) {
+        const SceneUnit dash = start + offset;
         drawLine(renderer, dash, from.y, dash + length / 5, from.y, true);
     }
     drawLine(renderer, end - tip, from.y + tip / 2, end, from.y, true);
     drawLine(renderer, end - tip, from.y - tip / 2, end, from.y, true);
 }
 
-vtkActor* drawKey(vtkRenderer& renderer, double x, double y, const std::string& key,
-                  const std::array<double, 3>& color, int fontSize) {
-    constexpr double halfWidth = treeCellWidth / 2;
-    constexpr double halfHeight = treePageHeight / 2;
+vtkActor* drawKey(vtkRenderer& renderer, SceneUnit x, SceneUnit y, const std::string& key,
+                  const std::array<ColorValue, 3>& color, FontSize fontSize) {
+    constexpr SceneUnit halfWidth = treeCellWidth / 2;
+    constexpr SceneUnit halfHeight = treePageHeight / 2;
     vtkNew<vtkPlaneSource> cell;
     cell->SetOrigin(x - halfWidth, y - halfHeight, 0);
     cell->SetPoint1(x + halfWidth, y - halfHeight, 0);
@@ -103,15 +103,15 @@ TreeView::TreeView(vtkRenderer& target, vtkRenderer& header, vtkRenderer& footer
     notice->GetTextProperty()->SetColor(0.48, 0.27, 0.12);
     auto shortcuts = footerText(footer, 24, 47, 16);
     shortcuts->SetInput("Enter Insertar    Tab Clave/Ref    B Buscar    Clic Seleccionar    Supr Borrar    Flechas Pasos    R Inicio");
-    const std::array<const char*, 3> labels{"B   F1", "B+   F2", "B*   F3"};
-    for (std::size_t i = 0; i < tabs.size(); ++i) {
-        tabs[i] = footerText(header, treeTabLeft + 8 + static_cast<int>(i) * treeTabWidth, 12, 19);
+    const std::array labels{"B   F1", "B+   F2", "B*   F3"};
+    for (TabIndex i = 0; i < tabs.size(); ++i) {
+        tabs[i] = footerText(header, treeTabLeft + 8 + static_cast<Pixel>(i) * treeTabWidth, 12, 19);
         tabs[i]->SetInput(labels[i]);
     }
 }
 
-void TreeView::showActiveTab(std::size_t active) {
-    for (std::size_t i = 0; i < tabs.size(); ++i) {
+void TreeView::showActiveTab(TabIndex active) {
+    for (TabIndex i = 0; i < tabs.size(); ++i) {
         auto* style = tabs[i]->GetTextProperty();
         style->SetBold(i == active);
         style->SetBackgroundColor(0.76, 0.84, 0.86);
@@ -120,7 +120,7 @@ void TreeView::showActiveTab(std::size_t active) {
 }
 
 void TreeView::fit(const TreeFrame& frame) {
-    double bounds[] = {0, 0, 0, 0, -0.1, 0.1};
+    SceneUnit bounds[] = {0, 0, 0, 0, -0.1, 0.1};
     for (const auto& page : frame.positions) {
         bounds[0] = std::min(bounds[0], page.x - page.width / 2);
         bounds[1] = std::max(bounds[1], page.x + page.width / 2);
@@ -131,26 +131,26 @@ void TreeView::fit(const TreeFrame& frame) {
     auto* camera = renderer.GetActiveCamera();
     camera->ParallelProjectionOn();
     renderer.ResetCamera(bounds);
-    const int* size = renderer.GetSize();
+    const Pixel* size = renderer.GetSize();
     if (size[0] <= 48 || size[1] <= 48)
         return;
 
-    constexpr double margin = 24;
-    const double width = std::max(4.5, bounds[1] - bounds[0]);
-    const double height = std::max(2.6, bounds[3] - bounds[2]);
-    const double unitsPerPixel = std::max(width / (size[0] - 2 * margin),
+    constexpr Pixel margin = 24;
+    const SceneUnit width = std::max(4.5, bounds[1] - bounds[0]);
+    const SceneUnit height = std::max(2.6, bounds[3] - bounds[2]);
+    const auto unitsPerPixel = std::max(width / (size[0] - 2 * margin),
                                           height / (size[1] - 2 * margin));
     camera->SetParallelScale(unitsPerPixel * size[1] / 2);
 }
 
 void TreeView::draw(const TreeFrame& frame,
-                    std::optional<std::pair<std::size_t, std::size_t>> selection,
-                    std::span<const std::size_t> visited,
-                    std::optional<std::pair<std::size_t, std::size_t>> match,
-                    std::span<const std::size_t> affected) {
+                    std::optional<std::pair<PageIndex, EntryIndex>> selection,
+                    std::span<const PageIndex> visited,
+                    std::optional<std::pair<PageIndex, EntryIndex>> match,
+                    std::span<const PageIndex> affected) {
     cells.clear();
     renderer.RemoveAllViewProps();
-    const double pixelsPerUnit = renderer.GetSize()[1] /
+    const auto pixelsPerUnit = renderer.GetSize()[1] /
         (2 * renderer.GetActiveCamera()->GetParallelScale());
     std::vector<bool> seen(frame.positions.size());
     std::vector<bool> changed(frame.positions.size());
@@ -158,23 +158,23 @@ void TreeView::draw(const TreeFrame& frame,
         seen[page] = true;
     for (const auto page : affected)
         changed[page] = true;
-    for (std::size_t i = 0; i < frame.positions.size(); ++i) {
+    for (PageIndex i = 0; i < frame.positions.size(); ++i) {
         const auto& page = frame.positions[i];
         if (frame.nextLeaves[i])
             drawLeafLink(renderer, page, frame.positions[*frame.nextLeaves[i]]);
-        const double left = page.x - page.width / 2;
-        for (std::size_t j = 0; j < frame.children[i].size(); ++j) {
+        const SceneUnit left = page.x - page.width / 2;
+        for (EntryIndex j = 0; j < frame.children[i].size(); ++j) {
             const auto& child = frame.positions[frame.children[i][j]];
             drawLine(renderer, left + j * treeCellWidth, page.y - treePageHeight / 2,
                      child.x, child.y + treePageHeight / 2);
         }
-        for (std::size_t j = 0; j < frame.keys[i].size(); ++j) {
+        for (EntryIndex j = 0; j < frame.keys[i].size(); ++j) {
             const std::pair cell{i, j};
             const auto& key = frame.keys[i][j];
-            const double widthLimit = treeCellWidth * pixelsPerUnit * 0.82 / (0.8 * key.size());
-            const double heightLimit = treePageHeight * pixelsPerUnit * 0.68;
-            const int fontSize = std::max(1, static_cast<int>(std::min({30.0, widthLimit, heightLimit})));
-            std::array<double, 3> color = frame.children[i].empty()
+            const auto widthLimit = treeCellWidth * pixelsPerUnit * 0.82 / (0.8 * key.size());
+            const auto heightLimit = treePageHeight * pixelsPerUnit * 0.68;
+            const FontSize fontSize = std::max(1, static_cast<FontSize>(std::min({30.0, widthLimit, heightLimit})));
+            std::array<ColorValue, 3> color = frame.children[i].empty()
                 ? std::array{0.85, 0.91, 0.93} : std::array{0.66, 0.81, 0.93};
             if (changed[i])
                 color = {1.0, 0.69, 0.34};
@@ -199,7 +199,7 @@ void TreeView::showPanel(const std::string& title, const std::string& input,
     notice->SetInput(message.c_str());
 }
 
-std::optional<std::pair<std::size_t, std::size_t>> TreeView::pick(int x, int y) {
+std::optional<std::pair<PageIndex, EntryIndex>> TreeView::pick(Pixel x, Pixel y) {
     vtkNew<vtkPropPicker> picker;
     if (picker->Pick(x, y, 0, &renderer)) {
         const auto cell = cells.find(picker->GetActor());
