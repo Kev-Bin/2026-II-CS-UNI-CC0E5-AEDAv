@@ -37,8 +37,7 @@ public:
      * @brief Crea un R-tree vacío.
      * @param capacity Máximo de entradas por página tras el rebalanceo. El mínimo admitido es 3.
      */
-    explicit RectangleTree(size_t capacity = 4)
-        : m_capacity(capacity < 3 ? 3 : capacity) {}
+    RectangleTree(size_t capacity = 4) : m_capacity(capacity < 3 ? 3 : capacity) {}
 
     RectangleTree(const RectangleTree&) = delete;
     RectangleTree& operator=(const RectangleTree&) = delete;
