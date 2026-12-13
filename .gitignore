@@ -72,3 +72,6 @@ docs/
 Testing/
 .cache/
 main
+
+# Archivos Markdown locales
+*.[mM][dD]
