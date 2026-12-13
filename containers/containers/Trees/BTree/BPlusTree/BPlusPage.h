@@ -7,7 +7,7 @@
 
 #include <type_traits>
 #include <utility>
-#include "BTreePage.h"
+#include "../BTreePage.h"
 
 /**
  * @brief Página de BPlusTree.

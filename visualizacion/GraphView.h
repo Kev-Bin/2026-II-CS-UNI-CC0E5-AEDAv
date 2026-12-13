@@ -23,6 +23,7 @@ class GraphView {
     vtkNew<vtkTextActor> endpoints;
     vtkNew<vtkTextActor> progress;
     vtkNew<vtkTextActor> controls;
+    vtkNew<vtkTextActor> scenarios;
 
     static void addFooterText(vtkRenderer& footer, vtkTextActor& text, int y, int size) {
         text.SetPosition(24, y);
@@ -35,9 +36,12 @@ class GraphView {
     void fitCamera() {
         double bounds[6];
         renderer.ComputeVisiblePropBounds(bounds);
-        renderer.ResetCamera(bounds);
         auto* camera = renderer.GetActiveCamera();
+        camera->SetPosition(0, 0, 1);
+        camera->SetFocalPoint(0, 0, 0);
+        camera->SetViewUp(0, 1, 0);
         camera->ParallelProjectionOn();
+        renderer.ResetCamera(bounds);
 
         const int* size = renderer.GetSize();
         constexpr double margin = 20;
@@ -55,6 +59,7 @@ class GraphView {
     void label(const std::string& text, double x, double y, double z, int size) {
         vtkNew<vtkBillboardTextActor3D> actor;
         actor->SetInput(text.c_str());
+        actor->PickableOff();
         actor->SetPosition(x, y, z);
         auto* style = actor->GetTextProperty();
         style->SetColor(0.16, 0.13, 0.10);
@@ -69,13 +74,18 @@ public:
     std::map<std::pair<Ref, Ref>, vtkSmartPointer<vtkActor>> edges;
     GraphView(vtkRenderer& target, vtkRenderer& footer) : renderer(target) {
         footer.SetBackground(0.92, 0.89, 0.82);
-        addFooterText(footer, *heading, 109, 22);
-        addFooterText(footer, *endpoints, 78, 18);
-        addFooterText(footer, *progress, 48, 18);
-        addFooterText(footer, *controls, 18, 16);
-        heading->SetInput("A*  |  Distancia Manhattan");
+        addFooterText(footer, *heading, 122, 20);
+        addFooterText(footer, *endpoints, 96, 17);
+        addFooterText(footer, *progress, 71, 17);
+        addFooterText(footer, *scenarios, 44, 16);
+        addFooterText(footer, *controls, 19, 16);
         heading->GetTextProperty()->BoldOn();
+        scenarios->SetInput("1 Cuadricula    2 Copia modificada    3 Bosque de Prim    4 Linea    5 Mapa");
         controls->SetInput("Espacio Iniciar/pausar    Flechas Pasos    R Reiniciar    +/- Velocidad    Clic Elegir    Arrastrar Rotar");
+    }
+
+    void showScenario(const std::string& description) {
+        heading->SetInput(description.c_str());
     }
 
     void showStatus(const std::string& route, const std::string& detail) {

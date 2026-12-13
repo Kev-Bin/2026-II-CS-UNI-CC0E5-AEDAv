@@ -9,8 +9,8 @@
 #include "../containers/containers/Trees/Binary Trees/BinarySearchTree.h"
 #include "../containers/containers/Trees/Binary Trees/AVLTree.h"
 #include "../containers/containers/Trees/BTree/BTree.h"
-#include "../containers/containers/Trees/BTree/BStarTree.h"
-#include "../containers/containers/Trees/BTree/BPlusTree.h"
+#include "../containers/containers/Trees/BTree/BStarTree/BStarTree.h"
+#include "../containers/containers/Trees/BTree/BPlusTree/BPlusTree.h"
 
 void DemoBinarySearchTree() {
     OrderedSuite<BinarySearchTree<BinaryTreeAscTraits<TX>>,

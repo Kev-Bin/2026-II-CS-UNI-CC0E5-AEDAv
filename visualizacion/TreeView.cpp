@@ -146,14 +146,18 @@ void TreeView::fit(const TreeFrame& frame) {
 void TreeView::draw(const TreeFrame& frame,
                     std::optional<std::pair<std::size_t, std::size_t>> selection,
                     std::span<const std::size_t> visited,
-                    std::optional<std::pair<std::size_t, std::size_t>> match) {
+                    std::optional<std::pair<std::size_t, std::size_t>> match,
+                    std::span<const std::size_t> affected) {
     cells.clear();
     renderer.RemoveAllViewProps();
     const double pixelsPerUnit = renderer.GetSize()[1] /
         (2 * renderer.GetActiveCamera()->GetParallelScale());
     std::vector<bool> seen(frame.positions.size());
+    std::vector<bool> changed(frame.positions.size());
     for (const auto page : visited)
         seen[page] = true;
+    for (const auto page : affected)
+        changed[page] = true;
     for (std::size_t i = 0; i < frame.positions.size(); ++i) {
         const auto& page = frame.positions[i];
         if (frame.nextLeaves[i])
@@ -172,7 +176,9 @@ void TreeView::draw(const TreeFrame& frame,
             const int fontSize = std::max(1, static_cast<int>(std::min({30.0, widthLimit, heightLimit})));
             std::array<double, 3> color = frame.children[i].empty()
                 ? std::array{0.85, 0.91, 0.93} : std::array{0.66, 0.81, 0.93};
-            if (match == cell)
+            if (changed[i])
+                color = {1.0, 0.69, 0.34};
+            else if (match == cell)
                 color = {0.45, 0.81, 0.54};
             else if (selection == cell || (!visited.empty() && visited.back() == i))
                 color = {1.0, 0.82, 0.46};

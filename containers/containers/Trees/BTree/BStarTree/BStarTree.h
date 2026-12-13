@@ -14,7 +14,7 @@
 
 #include <initializer_list>
 #include <utility>
-#include "BTree.h"
+#include "../BTree.h"
 #include "BStarPage.h"
 
 /// @brief Traits para un BStarTree en orden ascendente.
@@ -85,11 +85,12 @@ protected:
 
         // Raiz con 2 * min + 1 claves: se parte en 2 hojas/ramas de min claves.
         if (m_pRoot->isOverflow()) {
-            Page* root = new Page(rootOrder(), false);
-
-            root->setChild(0, m_pRoot);
-            root->redistribute(0, 1, 2, m_order);
-            m_pRoot = root;
+            this->traceRepair(BTreeRebalance::growRoot, nullptr, 0, 1, 2, [&] {
+                Page* root = new Page(rootOrder(), false);
+                root->setChild(0, m_pRoot);
+                root->redistribute(0, 1, 2, m_order);
+                m_pRoot = root;
+            });
         }
     }
 
@@ -127,11 +128,11 @@ protected:
         size_t n = maxKeys();
 
         if (i > 0 && parent->child(i - 1)->size() < n)
-            parent->redistribute(i - 1, 2, 2, m_order);
+            redistribute(parent, i - 1, 2, 2, m_order);
         else if (i < parent->size() && parent->child(i + 1)->size() < n)
-            parent->redistribute(i, 2, 2, m_order);
+            redistribute(parent, i, 2, 2, m_order);
         else
-            parent->redistribute(i < parent->size() ? i : i - 1, 2, 3, m_order);
+            redistribute(parent, i < parent->size() ? i : i - 1, 2, 3, m_order);
     }
 
     /**
@@ -153,12 +154,12 @@ protected:
             return;
 
         if (i > 0 && parent->child(i - 1)->size() > min) {
-            parent->redistribute(i - 1, 2, 2, m_order);
+            redistribute(parent, i - 1, 2, 2, m_order);
             return;
         }
 
         if (i < parent->size() && parent->child(i + 1)->size() > min) {
-            parent->redistribute(i, 2, 2, m_order);
+            redistribute(parent, i, 2, 2, m_order);
             return;
         }
 
@@ -171,13 +172,24 @@ protected:
             for (size_t k = w; k < w + 3; ++k)
                 total += parent->child(k)->size();
 
-            parent->redistribute(w, 3, total >= 3 * min ? 3 : 2, m_order);
+            redistribute(parent, w, 3, total >= 3 * min ? 3 : 2, m_order);
             return;
         }
 
         // Solo 2 hijos (padre = raiz con 1 clave, u orden 3): 2 -> 1. Bajo la
         // raiz la pagina fusionada sera la nueva raiz, asi que usa rootOrder.
-        parent->redistribute(0, 2, 1, parent == m_pRoot ? rootOrder() : m_order);
+        redistribute(parent, 0, 2, 1, parent == m_pRoot ? rootOrder() : m_order);
+    }
+
+    void redistribute(Page* parent, size_t first, size_t from, size_t to, size_t order) {
+        auto event = BTreeRebalance::redistribute;
+        if (from < to)
+            event = BTreeRebalance::split;
+        else if (from > to)
+            event = BTreeRebalance::merge;
+        this->traceRepair(event, parent, first, from, to, [&] {
+            return parent->redistribute(first, from, to, order);
+        });
     }
 
 public:

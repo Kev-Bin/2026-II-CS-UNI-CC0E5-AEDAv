@@ -22,11 +22,13 @@
 #include <initializer_list>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include "BTreePage.h"
 #include "BTreeIterator.h"
 #include "BTreeSnapshot.h"
+#include "BTreeRebalanceTrace.h"
 
 /**
  * @brief Agrupa los tipos que usa BTree.
@@ -124,11 +126,12 @@ protected:
         internalPush(value, ref, m_pRoot);
 
         if (m_pRoot->isOverflow()) {
-            Page* root = new Page(m_order, false);
-
-            root->setChild(0, m_pRoot);
-            root->split(0);
-            m_pRoot = root;
+            traceRepair(BTreeRebalance::growRoot, nullptr, 0, 1, 2, [&] {
+                Page* root = new Page(m_order, false);
+                root->setChild(0, m_pRoot);
+                root->split(0);
+                m_pRoot = root;
+            });
         }
     }
 
@@ -146,7 +149,7 @@ protected:
             internalPush(value, ref, child);
 
             if (child->isOverflow())
-                page->split(i);
+                traceRepair(BTreeRebalance::split, page, i, 1, 2, [&] { page->split(i); });
             return;
         }
 
@@ -172,9 +175,13 @@ protected:
 
         if (m_pRoot->empty()) {
             Page* old = m_pRoot;
-            m_pRoot = old->isLeaf() ? nullptr : old->child(0);
-            old->setChild(0, nullptr);
-            delete old;
+            const bool leaf = old->isLeaf();
+            traceRepair(leaf ? BTreeRebalance::emptyRoot : BTreeRebalance::shrinkRoot,
+                        nullptr, 0, leaf ? 0 : 1, 0, [&] {
+                m_pRoot = leaf ? nullptr : old->child(0);
+                old->setChild(0, nullptr);
+                delete old;
+            });
         }
     }
 
@@ -252,10 +259,38 @@ protected:
         if (!parent->child(i)->isUnderflow())
             return;
 
-        if (parent->borrow(i, true) || parent->borrow(i, false))
+        if ((i > 0 && traceRepair(BTreeRebalance::borrow, parent, i - 1, 2, 2,
+                                  [&] { return parent->borrow(i, true); })) ||
+            (i < parent->size() && traceRepair(BTreeRebalance::borrow, parent, i, 2, 2,
+                                              [&] { return parent->borrow(i, false); })))
             return;
 
-        parent->merge(i > 0 ? i - 1 : i);
+        const size_t first = i > 0 ? i - 1 : i;
+        traceRepair(BTreeRebalance::merge, parent, first, 2, 1, [&] { parent->merge(first); });
+    }
+
+    /// @brief Registra estados recorribles antes y después de una reparación exitosa.
+    template <typename Repair>
+    bool traceRepair(BTreeRebalance event, const Page* parent, size_t first, size_t from,
+                     size_t to, Repair repair) {
+        auto apply = [&] {
+            if constexpr (std::is_void_v<decltype(repair())>) {
+                repair();
+                return true;
+            } else {
+                return repair();
+            }
+        };
+        if (!m_trace || !m_trace->complete)
+            return apply();
+        auto before = captureRepair(event, parent, first, from, to, true);
+        if (!apply())
+            return false;
+        if (before && m_trace->complete) {
+            saveRepair(std::move(before));
+            saveRepair(captureRepair(event, parent, first, from, to, false));
+        }
+        return true;
     }
 
     /// @brief Libera todas las páginas.
@@ -370,6 +405,82 @@ public:
     /// @brief Copia las páginas y sus enlaces sin exponer punteros internos.
     BTreeSnapshot<value_type, Ref> snapshot() const {
         std::scoped_lock lock(m_mutex);
+        return snapshotUnlocked();
+    }
+
+    using RebalanceTrace = BTreeRebalanceTrace<value_type, Ref>;
+
+    /// @brief Inserta y captura el rebalanceo de esta operación bajo el mutex.
+    RebalanceTrace pushTraced(const value_type& value, Ref ref) {
+        return mutateTraced(value, ref, true);
+    }
+
+    /// @brief Borra y captura el rebalanceo de esta operación bajo el mutex.
+    RebalanceTrace removeTraced(const value_type& value, Ref ref) {
+        return mutateTraced(value, ref, false);
+    }
+
+private:
+    using RepairFrame = typename RebalanceTrace::Frame;
+    RebalanceTrace* m_trace = nullptr;
+
+    RebalanceTrace mutateTraced(const value_type& value, Ref ref, bool insert) {
+        std::scoped_lock lock(m_mutex);
+        RebalanceTrace trace;
+        m_trace = &trace;
+        try {
+            if (insert && !m_pRoot) {
+                traceRepair(BTreeRebalance::createRoot, nullptr, 0, 0, 0,
+                            [&] { internalPush(value, ref); });
+            } else if (insert) {
+                internalPush(value, ref);
+            } else {
+                internalRemove(value, ref);
+            }
+        } catch (...) {
+            m_trace = nullptr;
+            throw;
+        }
+        m_trace = nullptr;
+        return trace;
+    }
+
+    void failTrace() noexcept {
+        m_trace->frames.clear();
+        m_trace->complete = false;
+    }
+
+    void saveRepair(std::optional<RepairFrame> frame) noexcept {
+        if (!frame || !m_trace->complete)
+            return;
+        try {
+            m_trace->frames.push_back(std::move(*frame));
+        } catch (...) {
+            failTrace();
+        }
+    }
+
+    std::optional<RepairFrame> captureRepair(BTreeRebalance event, const Page* parent,
+                                             size_t first, size_t from, size_t to,
+                                             bool before) noexcept {
+        if (!m_trace->complete)
+            return {};
+        try {
+            std::vector<size_t> affected;
+            // Antes de crecer, la raíz antigua aún no es hija de otra página.
+            const size_t children = before && event == BTreeRebalance::growRoot
+                ? 0 : (before ? from : to);
+            auto snapshot = snapshotUnlocked(parent ? parent : m_pRoot, &affected, first, children);
+            return RepairFrame{event, before, from, to, std::move(snapshot), std::move(affected)};
+        } catch (...) {
+            failTrace();
+            return {};
+        }
+    }
+
+    BTreeSnapshot<value_type, Ref> snapshotUnlocked(const Page* focus = nullptr,
+                                                    std::vector<size_t>* affected = nullptr,
+                                                    size_t first = 0, size_t count = 0) const {
         BTreeSnapshot<value_type, Ref> result{m_order, std::nullopt, {}};
         if (!m_pRoot)
             return result;
@@ -379,6 +490,8 @@ public:
         auto copyPage = [&](auto& self, const Page* page) -> size_t {
             const size_t index = result.pages.size();
             result.pages.emplace_back();
+            if (page == focus && affected)
+                affected->push_back(index);
             for (size_t i = 0; i < page->size(); ++i) {
                 const auto& entry = (*page)[i];
                 result.pages[index].entries.emplace_back(entry.getValue(), entry.getRef());
@@ -387,6 +500,8 @@ public:
                 for (size_t i = 0; i <= page->size(); ++i) {
                     const size_t child = self(self, page->child(i));
                     result.pages[index].children.push_back(child);
+                    if (page == focus && affected && i >= first && i - first < count)
+                        affected->push_back(child);
                 }
             }
             if constexpr (linkedLeaves) {
@@ -406,6 +521,7 @@ public:
         return result;
     }
 
+public:
     /// @brief Indica si el árbol no tiene claves. @return true si está vacío.
     bool empty() const override { return !m_pRoot || m_pRoot->empty(); }
 

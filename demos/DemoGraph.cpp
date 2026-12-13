@@ -94,8 +94,9 @@ void PruebasMST(const Grafo& g) {
 void PruebasModificacion(const Grafo& original) {
     Section("COPIA Y BORRADO (sobre una copia)");
     Grafo copia = original;
-    cout << "removeVertex(E=5): " << copia.removeVertex(5) << '\n';
-    cout << "removeEdge(C, F):  " << copia.removeEdge(3, 6) << '\n';
+    const auto [quitoE, quitoCF] = ModificarCuadricula(copia);
+    cout << "removeVertex(E=5): " << quitoE << '\n';
+    cout << "removeEdge(C, F):  " << quitoCF << '\n';
     cout << copia << '\n';
     MostrarResumen(copia);
     MostrarCamino(copia, "A* A -> I en la copia", aStar(copia, 1, 9, Euclidiana));
@@ -104,10 +105,7 @@ void PruebasModificacion(const Grafo& original) {
          << " | hasVertex(E): " << original.hasVertex(5) << '\n';
 
     Section("GRAFO BIPARTITO (camino A-B-C-D, sin ciclos)");
-    Grafo linea;
-    linea.addVertex({'A'}, 1); linea.addVertex({'B'}, 2);
-    linea.addVertex({'C'}, 3); linea.addVertex({'D'}, 4);
-    linea.addEdge(1, 2); linea.addEdge(2, 3); linea.addEdge(3, 4);
+    Grafo linea = CrearLinea();
     MostrarResumen(linea);
     linea.addEdge(4, 1);                // cierra un ciclo par: sigue bipartito
     cout << "tras addEdge(D, A): "; MostrarResumen(linea);

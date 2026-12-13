@@ -3,13 +3,15 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "../demos/GraphExamples.h"
+#include "../types.h"
 
 struct GraphSnapshot {
     struct Vertex { std::string label; double x, y; };
     struct Edge { Ref from, to; double weight; };
     std::map<Ref, Vertex> vertices;
     std::vector<Edge> edges;
+
+    GraphSnapshot() = default;
 
     template <typename Graph, typename Project>
     GraphSnapshot(const Graph& graph, Project project) {

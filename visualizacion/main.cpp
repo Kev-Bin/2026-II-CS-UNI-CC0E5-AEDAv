@@ -21,7 +21,9 @@
 #include <vtkObjectFactory.h>
 #include <vtkPropPicker.h>
 #include "GraphView.h"
+#include "../demos/GraphExamples.h"
 #include "../containers/containers/Graphs/AStar.h"
+#include "../containers/containers/Graphs/GraphAlgorithms.h"
 
 struct Timer {
     vtkActor* vertex;
@@ -68,6 +70,7 @@ int smokeTest() {
     renderer->GetActiveCamera()->SetParallelScale(2.0);
 
     vtkNew<vtkRenderWindow> window;
+    window->SetOffScreenRendering(1);
     window->AddRenderer(renderer);
     window->SetSize(800, 600);
     window->SetWindowName("GraphVTK - Prueba de renderizado");
@@ -85,18 +88,40 @@ int smokeTest() {
     return test && timer.ticks < 2 ? 1 : 0;
 }
 
+namespace {
+
+using graph_examples::Grafo;
+using graph_examples::Punto;
+
+struct Scenario {
+    const char* name;
+    Grafo (*create)();
+    Ref source;
+    Ref target;
+    bool map = false;
+};
+
+constexpr Scenario scenarios[] = {
+    {"Cuadricula", graph_examples::CrearCuadricula, 1, 9},
+    {"Copia modificada", graph_examples::CrearCuadriculaModificada, 1, 9},
+    {"Bosque de Prim", [] { return primMST(graph_examples::CrearCuadricula()); }, 1, 9},
+    {"Linea bipartita", graph_examples::CrearLinea, 1, 4},
+    {"Mapa con obstaculo", graph_examples::CrearMapa,
+     graph_examples::IdMapa(2, 7), graph_examples::IdMapa(20, 7), true}
+};
+constexpr size_t mapScenario = 4;
+
+} // namespace
+
 class Playback {
     using Event = AStarEvent<double>;
-    graph_examples::Grafo graph = graph_examples::CrearMapa();
-    GraphSnapshot snapshot{graph, [](const graph_examples::Punto& point) {
-        const std::string name = "(" + std::to_string(static_cast<int>(point.x)) + ", " +
-            std::to_string(static_cast<int>(point.y)) + ")";
-        return GraphSnapshot::Vertex{name, point.x, point.y};
-    }};
+    Grafo graph;
+    GraphSnapshot snapshot;
     GraphView view;
     vtkRenderWindowInteractor& interactor;
-    Ref source = graph_examples::IdMapa(2, 7);
-    Ref target = graph_examples::IdMapa(20, 7);
+    size_t scenario = mapScenario;
+    Ref source{};
+    Ref target{};
     bool choosingTarget = false;
     bool playing = false;
     size_t step = 0;
@@ -106,13 +131,38 @@ class Playback {
     std::vector<size_t> frames;
     PathResult<double> result;
 
+    void switchTo(size_t index) {
+        const auto& selected = scenarios[index];
+        graph = selected.create();
+        snapshot = GraphSnapshot(graph, [&](const Punto& point) {
+            if (!selected.map)
+                return GraphSnapshot::Vertex{std::string(1, point.nombre), point.x, point.y};
+            std::ostringstream label;
+            label << '(' << point.x << ", " << point.y << ')';
+            return GraphSnapshot::Vertex{label.str(), point.x, point.y};
+        });
+        scenario = index;
+        source = selected.source;
+        target = selected.target;
+        choosingTarget = false;
+        view.draw(snapshot, selected.map);
+        view.showScenario(std::string("A*  |  ") + selected.name +
+                          (selected.map ? "  |  Manhattan" : "  |  Euclidiana"));
+        prepare();
+    }
+
     void prepare() {
         playing = false;
         step = 0;
         events.clear();
         frames = {0};
-        auto estimate = [](const auto& a, const auto& b) {
-            return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+        result = {};
+        if (choosingTarget)
+            return;
+        auto estimate = [&](const Punto& a, const Punto& b) {
+            if (scenarios[scenario].map)
+                return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+            return graph_examples::Euclidiana(a, b);
         };
         result = aStar(graph, source, target, estimate, [&](const Event& event) {
             if (event.step == AStarStep::Expand && events.size() > 1)
@@ -121,6 +171,15 @@ class Playback {
         });
         frames.push_back(events.size());
         frames.push_back(events.size());
+    }
+
+    void chooseVertex(Ref id) {
+        if (choosingTarget)
+            target = id;
+        else
+            source = id;
+        choosingTarget = !choosingTarget;
+        prepare();
     }
 
     void render() {
@@ -142,7 +201,7 @@ class Playback {
             if (event.step == AStarStep::Open) {
                 scores.insert_or_assign(event.vertex, event);
                 color->SetColor(0.24, 0.63, 1.0);
-                if (i >= frames[step - 1] && event.parent != event.vertex) {
+                if (step > 0 && i >= frames[step - 1] && event.parent != event.vertex) {
                     view.edges.at({std::min(event.parent, event.vertex),
                                    std::max(event.parent, event.vertex)})
                         ->GetProperty()->SetColor(0.24, 0.63, 1.0);
@@ -158,8 +217,10 @@ class Playback {
         route << "Origen " << snapshot.vertices.at(source).label << "     Destino "
               << (choosingTarget ? "elige un vertice" : snapshot.vertices.at(target).label);
         std::ostringstream detail;
-        detail << "Expansiones: " << expanded;
-        if (step + 1 == frames.size()) {
+        detail << "Paso " << step << '/' << frames.size() - 1 << "     Expansiones: " << expanded;
+        if (choosingTarget) {
+            detail << "     Selecciona el destino";
+        } else if (step + 1 == frames.size()) {
             if (!result.found) {
                 detail << "     Sin camino";
             } else {
@@ -181,7 +242,7 @@ class Playback {
             const auto& score = scores.at(*current);
             detail << "     Actual: " << snapshot.vertices.at(*current).label
                    << "     g=" << score.g << "     h=" << score.h << "     f=" << score.f;
-        } else if (!choosingTarget) {
+        } else {
             detail << "     Pulsa Espacio para iniciar";
         }
         view.showStatus(route.str(), detail.str());
@@ -191,8 +252,7 @@ class Playback {
 public:
     Playback(vtkRenderer& renderer, vtkRenderer& footer, vtkRenderWindowInteractor& input)
         : view(renderer, footer), interactor(input) {
-        view.draw(snapshot, true);
-        prepare();
+        switchTo(mapScenario);
     }
 
     void refreshTimer() {
@@ -211,7 +271,9 @@ public:
 
     void key() {
         const std::string_view key = interactor.GetKeySym();
-        if (key == "space" && !choosingTarget) {
+        if (key.size() == 1 && key.front() >= '1' && key.front() <= '5') {
+            switchTo(key.front() - '1');
+        } else if (key == "space" && !choosingTarget) {
             if (step + 1 == frames.size())
                 step = 0;
             playing = !playing;
@@ -242,12 +304,7 @@ public:
         for (const auto& [id, actor] : view.vertices) {
             if (picker->GetActor() != actor)
                 continue;
-            if (choosingTarget)
-                target = id;
-            else
-                source = id;
-            choosingTarget = !choosingTarget;
-            prepare();
+            chooseVertex(id);
             render();
             break;
         }
@@ -256,13 +313,60 @@ public:
     void start() { render(); }
 
     bool verify() {
-        if (snapshot.vertices.size() != 333 || snapshot.edges.size() != 612 ||
-            !result.found || result.cost != 22 || result.path.size() != 23 ||
+        if (scenario != mapScenario || result.path.size() != 23 ||
             result.expanded >= snapshot.vertices.size())
             return false;
-        step = 1;
-        render();
+
+        constexpr size_t vertices[] = {10, 9, 10, 4, 333};
+        constexpr size_t edges[] = {13, 7, 8, 3, 612};
+        constexpr double costs[] = {7, 8, 0, 3, 22};
+        for (size_t index = 0; index < std::size(scenarios); ++index) {
+            const char digit = '1' + index;
+            const char keyName[]{digit, '\0'};
+            interactor.SetKeyEventInformation(0, 0, digit, 0, keyName);
+            const bool stereo = interactor.GetRenderWindow()->GetStereoRender();
+            interactor.InvokeEvent(vtkCommand::KeyPressEvent);
+            interactor.InvokeEvent(vtkCommand::CharEvent);
+            const auto& selected = scenarios[index];
+            const auto shortest = dijkstra(graph, source, target);
+            if (scenario != index || step != 0 || playing || choosingTarget ||
+                interactor.GetRenderWindow()->GetStereoRender() != stereo ||
+                source != selected.source || target != selected.target ||
+                snapshot.vertices.size() != vertices[index] || snapshot.edges.size() != edges[index] ||
+                view.vertices.size() != vertices[index] || view.edges.size() != edges[index] ||
+                !result.found || !shortest.found || result.cost != shortest.cost ||
+                (index != 2 && result.cost != costs[index])) {
+                std::cerr << "Fallo el escenario " << selected.name << '\n';
+                return false;
+            }
+            step = 1;
+            render();
+            step = frames.size() - 1;
+            render();
+        }
+
+        switchTo(0);
+        playing = true;
+        chooseVertex(1);
+        if (playing || !choosingTarget || !events.empty() || frames.size() != 1 || result.found)
+            return false;
+        chooseVertex(10);
+        if (choosingTarget || result.found || !snapshot.vertices.contains(10))
+            return false;
         step = frames.size() - 1;
+        render();
+        chooseVertex(1);
+        chooseVertex(1);
+        if (!result.found || result.cost != 0 || result.path.size() != 1)
+            return false;
+
+        chooseVertex(10);
+        interactor.SetKeyEventInformation(0, 0, '4', 0, "4");
+        key();
+        if (scenario != 3 || choosingTarget || source != 1 || target != 4)
+            return false;
+
+        switchTo(mapScenario);
         render();
         return true;
     }
@@ -283,6 +387,13 @@ public:
     // La cámara solo responde al movimiento del ratón. TimerEvent también
     // se usa para reproducir A* y el estilo base puede aplicarlo a la cámara.
     void OnTimer() override {}
+
+    void OnChar() override {
+        const char key = Interactor->GetKeyCode();
+        // El selector procesa estos números en KeyPressEvent. VTK usa 3 para estéreo.
+        if (key < '1' || key > '5')
+            Superclass::OnChar();
+    }
 
     void OnLeftButtonDown() override {
         const int* position = Interactor->GetEventPosition();
@@ -360,6 +471,8 @@ int main(int argc, char** argv) {
     window->AddRenderer(footer);
     window->SetSize(1060, 760);
     window->SetWindowName("GraphVTK - Busqueda A*");
+    if (test)
+        window->SetOffScreenRendering(1);
     vtkNew<vtkRenderWindowInteractor> interactor;
     interactor->SetRenderWindow(window);
     Playback playback(*renderer, *footer, *interactor);

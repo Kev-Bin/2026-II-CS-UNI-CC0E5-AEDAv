@@ -1,5 +1,12 @@
 # 2026-II-CS-UNI-CC0E5-AEDAv
 
+## Demos de consola
+
+Compila con `make` y abre el selector con `make run`. Escribe el número de
+una demo para ejecutarla. Al terminar, pulsa Enter para volver al menú.
+Elige `0` para salir.
+Para ejecutar una demo directamente en Windows, usa `.\main.exe RectangleTree`.
+
 ## Visualizador de grafos con VTK en Windows
 
 El visor se compila por separado. Las demos de consola siguen usando el Makefile.
@@ -20,6 +27,11 @@ cmake --build build-vtk
 
 La ventana abre la demostración de A* en un mapa de 24 × 15 con un obstáculo
 y 333 vértices transitables.
+Pulsa **1** para la cuadrícula, **2** para la copia sin E ni C–F, **3** para el
+bosque de Prim, **4** para la línea bipartita o **5** para volver al mapa.
+Cada cambio detiene la reproducción, restablece los extremos del escenario
+y vuelve a encuadrar el grafo. El mapa usa distancia Manhattan y los otros
+escenarios usan distancia euclidiana.
 Pulsa espacio para reproducir o pausar A*, las flechas para cambiar de paso y
 R para regresar al inicio. Haz clic en dos vértices para elegir origen y destino.
 Arrastra con el botón izquierdo para rotar la cámara.
@@ -32,9 +44,8 @@ Cada arista conecta vecinos horizontales o verticales y cuesta 1.
 A* usa la distancia Manhattan. Con los extremos iniciales, obtiene un camino
 de costo 22 que pasa por la abertura del obstáculo.
 
-Con una sesión gráfica, ejecuta `.\build-vtk\GraphVTK.exe --smoke-test` para
-comprobar el mapa, el resultado de A*, los gestos de cámara y los eventos
-del temporizador.
+Ejecuta `.\build-vtk\GraphVTK.exe --smoke-test` para comprobar los escenarios,
+comparar los costos de A* con Dijkstra y verificar la cámara y el temporizador.
 
 ## Visualizador de árboles B, B+ y B*
 
@@ -51,6 +62,7 @@ en la misma ventana. Cada variante conserva su propio historial y selección.
 La pestaña **B** empieza con un árbol vacío de orden 3. Pulsa **→** para insertar
 10, 20 y 30 en pasos sucesivos. Al insertar 30, la página se divide y 20 sube
 a la raíz. El paso siguiente borra 10 y el árbol vuelve a una sola página.
+Los pasos posteriores muestran una división bajo la raíz y un préstamo.
 Pulsa **←** para retroceder o **R** para volver al inicio.
 
 **B+** usa orden 3 y muestra los enlaces entre hojas con flechas verdes.
@@ -76,3 +88,26 @@ cualquier referencia asociada a la clave.
 `.\build-vtk\TreeVTK.exe --smoke-test` dibuja los pasos de las tres variantes
 y comprueba la edición de claves repetidas, los enlaces de B+ y el cambio
 de pestaña, además de las búsquedas con claves presentes y ausentes.
+
+En un paso con rebalanceo, pulsa **T** para reproducir los estados antes y
+después de cada reparación. El naranja resalta las páginas afectadas.
+**Espacio** pausa o repite la reproducción, **← / →** recorre los estados
+y **Esc** o **T** regresa al paso del historial.
+
+## Visualizador del Rectangle Tree
+
+Con la misma configuración de CMake, compila y abre el visor.
+
+```powershell
+cmake --build build-vtk --target RectangleTreeVTK
+.\build-vtk\RectangleTreeVTK.exe
+```
+
+Usa las flechas **← / →** para recorrer la demo y **R** para volver al inicio.
+El panel izquierdo muestra los rectángulos y sus envolventes. El derecho
+muestra la jerarquía de páginas con los mismos colores. El contorno naranja
+marca la región consultada, el verde resalta las coincidencias y los bordes
+gruesos en la jerarquía indican qué páginas visitó la búsqueda.
+
+`.\build-vtk\RectangleTreeVTK.exe --smoke-test` verifica y dibuja la secuencia
+de inserción, división, consulta y borrado sin iniciar el bucle interactivo.

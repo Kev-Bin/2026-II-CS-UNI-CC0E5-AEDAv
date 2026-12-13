@@ -1,6 +1,6 @@
 #include "../containers/containers/Trees/BTree/BTree.h"
-#include "../containers/containers/Trees/BTree/BPlusTree.h"
-#include "../containers/containers/Trees/BTree/BStarTree.h"
+#include "../containers/containers/Trees/BTree/BPlusTree/BPlusTree.h"
+#include "../containers/containers/Trees/BTree/BStarTree/BStarTree.h"
 #include "TreeView.h"
 #include "TreeSearch.h"
 #include <vtkCommand.h>
@@ -22,6 +22,7 @@ using PlusTree = BPlusTree<BPlusTreeAscTraits<int>>;
 using StarTree = BStarTree<BStarTreeAscTraits<int>>;
 using Trees = std::variant<Tree, PlusTree, StarTree>;
 using Snapshot = BTreeSnapshot<int, Ref>;
+using RebalanceTrace = BTreeRebalanceTrace<int, Ref>;
 
 enum class TreeType { Classic, Plus, Star };
 
@@ -47,6 +48,12 @@ struct Operation {
         }, trees);
     }
 
+    RebalanceTrace applyTraced(Trees& trees) const {
+        return std::visit([&](auto& tree) {
+            return insert ? tree.pushTraced(value, ref) : tree.removeTraced(value, ref);
+        }, trees);
+    }
+
     std::string label() const {
         return std::string(insert ? "Insertar (" : "Borrar (") +
             std::to_string(value) + ", " + std::to_string(ref) + ")";
@@ -54,15 +61,33 @@ struct Operation {
 };
 
 constexpr Operation demoOperations[] = {
-    {true, 10, 1}, {true, 20, 2}, {true, 30, 3}, {false, 10, 1}
+    {true, 10, 1}, {true, 20, 2}, {true, 30, 3}, {false, 10, 1},
+    {true, 40, 4}, {true, 50, 5}, {true, 60, 6}, {true, 25, 7}, {false, 40, 4}
 };
 
-TreeFrame makeFrame(const std::string& operation, const Snapshot& snapshot) {
+std::string repairLabel(const RebalanceTrace::Frame& frame) {
+    std::string label = frame.before ? "Antes | " : "Despues | ";
+    switch (frame.event) {
+        case BTreeRebalance::createRoot: return label + "Crear raiz";
+        case BTreeRebalance::growRoot: return label + "Dividir y elevar la raiz";
+        case BTreeRebalance::shrinkRoot: return label + "Contraer la raiz";
+        case BTreeRebalance::emptyRoot: return label + "Retirar la raiz vacia";
+        case BTreeRebalance::borrow: label += "Prestar una clave"; break;
+        case BTreeRebalance::split: label += "Dividir"; break;
+        case BTreeRebalance::merge: label += "Fusionar"; break;
+        case BTreeRebalance::redistribute: label += "Redistribuir"; break;
+    }
+    return label + " (" + std::to_string(frame.from) + " -> " + std::to_string(frame.to) + " paginas)";
+}
+
+TreeFrame makeFrame(const std::string& operation, const Snapshot& snapshot, bool repair = false) {
     TreeFrame frame{operation, layoutTree(snapshot), {}, {}, {}};
     for (const auto& page : snapshot.pages) {
         auto& labels = frame.keys.emplace_back();
         for (const auto& [value, ref] : page.entries)
             labels.push_back(std::to_string(value));
+        if (repair && labels.empty())
+            labels.emplace_back("vacia");
         frame.children.push_back(page.children);
         frame.nextLeaves.push_back(page.nextLeaf);
     }
@@ -105,6 +130,7 @@ class TreePlayback {
     Trees tree;
     std::vector<Operation> operations;
     std::vector<std::pair<std::string, Snapshot>> history;
+    std::vector<RebalanceTrace> repairs;
     std::size_t step = 0;
     Ref nextRef = 1;
     std::optional<std::pair<std::size_t, std::size_t>> selection;
@@ -124,6 +150,68 @@ class TreePlayback {
     };
     std::optional<Search> search;
 
+    struct RepairPlayback {
+        std::size_t frame = 0;
+        bool playing = true;
+    };
+    std::optional<RepairPlayback> repair;
+
+    const RebalanceTrace::Frame& currentRepair() const {
+        return repairs[step - 1].frames[repair->frame];
+    }
+
+    bool verifyRepairs() const {
+        bool growth = false;
+        bool split = false;
+        bool merge = false;
+        bool redistribution = false;
+        bool borrow = false;
+        if (repairs.size() != operations.size())
+            return false;
+        for (const auto& trace : repairs) {
+            if (!trace.complete || trace.frames.size() % 2 != 0)
+                return false;
+            for (size_t i = 0; i < trace.frames.size(); i += 2) {
+                const auto& before = trace.frames[i];
+                const auto& after = trace.frames[i + 1];
+                if (!before.before || after.before || before.event != after.event ||
+                    before.from != after.from || before.to != after.to)
+                    return false;
+                growth |= after.event == BTreeRebalance::growRoot;
+                split |= after.event == BTreeRebalance::split;
+                merge |= after.event == BTreeRebalance::merge;
+                redistribution |= after.event == BTreeRebalance::redistribute;
+                borrow |= after.event == BTreeRebalance::borrow;
+            }
+
+            for (const auto& frame : trace.frames) {
+                const auto& snapshot = frame.snapshot;
+                if (!snapshot.root) {
+                    if (!snapshot.pages.empty() || !frame.affected.empty())
+                        return false;
+                    continue;
+                }
+                if (frame.affected.empty() || *snapshot.root >= snapshot.pages.size())
+                    return false;
+                for (const auto page : frame.affected)
+                    if (page >= snapshot.pages.size())
+                        return false;
+                for (const auto& page : snapshot.pages) {
+                    if (!page.children.empty() && page.children.size() != page.entries.size() + 1)
+                        return false;
+                    for (const auto child : page.children)
+                        if (child >= snapshot.pages.size())
+                            return false;
+                    if (page.nextLeaf && (*page.nextLeaf >= snapshot.pages.size() ||
+                                          !snapshot.pages[*page.nextLeaf].children.empty()))
+                        return false;
+                }
+            }
+        }
+        return growth && merge && split && (type != TreeType::Classic || borrow) &&
+            (type != TreeType::Star || redistribution);
+    }
+
     Snapshot takeSnapshot() const {
         return std::visit([](const auto& value) { return value.snapshot(); }, tree);
     }
@@ -132,16 +220,18 @@ class TreePlayback {
         if (step < operations.size()) {
             std::visit([](auto& value) { value.clear(); }, tree);
             operations.resize(step);
+            repairs.resize(step);
             history.resize(step + 1);
             for (const auto& previous : operations)
                 previous.apply(tree);
         }
-        operation.apply(tree);
+        repairs.push_back(operation.applyTraced(tree));
         operations.push_back(operation);
         history.emplace_back(operation.label(), takeSnapshot());
         ++step;
         selection.reset();
         search.reset();
+        repair.reset();
     }
 
     std::optional<int> readKey() {
@@ -237,8 +327,11 @@ class TreePlayback {
                     notice += " con ref. " + std::to_string(*search->reference);
                 notice += "   |   Espacio Pausar/repetir   Flechas Recorrer   Esc Salir";
             }
-        } else if (notice.empty() && step < operations.size()) {
-            notice = "Editar desde este paso reemplaza los pasos posteriores.";
+        } else if (notice.empty()) {
+            if (step > 0 && !repairs[step - 1].frames.empty())
+                notice = "T: ver el rebalanceo de este paso.";
+            else if (step < operations.size())
+                notice = "Editar desde este paso reemplaza los pasos posteriores.";
         }
         view.showPanel(title, entry, selected, notice);
     }
@@ -248,9 +341,11 @@ public:
         : view(view), input(input), type(type), tree(makeTree(type)) {
         history.emplace_back("Arbol vacio", takeSnapshot());
         if (type == TreeType::Classic) {
-            for (const auto& operation : demoOperations)
+            for (const auto& operation : demoOperations) {
                 append(operation);
-            nextRef = 4;
+                if (operation.insert)
+                    nextRef = operation.ref + 1;
+            }
         } else {
             const int last = type == TreeType::Plus ? 8 : 12;
             for (int value = 1; value <= last; ++value)
@@ -268,11 +363,26 @@ public:
 
     void refit() {
         const auto& [operation, snapshot] = history[step];
-        view.fit(makeFrame(operation, snapshot));
+        if (repair) {
+            const auto& frame = currentRepair();
+            view.fit(makeFrame(operation, frame.snapshot, true));
+        } else {
+            view.fit(makeFrame(operation, snapshot));
+        }
     }
 
     void draw() {
         const auto& [operation, snapshot] = history[step];
+        if (repair) {
+            const auto& frame = currentRepair();
+            view.draw(makeFrame(operation, frame.snapshot, true), {}, {}, {}, frame.affected);
+            view.showPanel(operation + " | Rebalanceo " + std::to_string(repair->frame + 1) +
+                               "/" + std::to_string(repairs[step - 1].frames.size()),
+                           repairLabel(frame), "Naranja: paginas afectadas",
+                           "Espacio Pausar/repetir   Flechas Recorrer   Esc o T Salir");
+            input.Render();
+            return;
+        }
         std::span<const std::size_t> visited;
         std::optional<std::pair<std::size_t, std::size_t>> match;
         if (search) {
@@ -286,6 +396,8 @@ public:
     }
 
     void click() {
+        if (repair)
+            return;
         const int* position = input.GetEventPosition();
         selection = view.pick(position[0], position[1]);
         message.clear();
@@ -293,6 +405,15 @@ public:
     }
 
     void tick() {
+        if (repair) {
+            if (repair->playing) {
+                ++repair->frame;
+                repair->playing = repair->frame + 1 < repairs[step - 1].frames.size();
+                refit();
+                draw();
+            }
+            return;
+        }
         if (!search || !search->playing)
             return;
         ++search->visible;
@@ -302,10 +423,41 @@ public:
 
     void key() {
         const std::string_view key = input.GetKeySym();
+        if (repair) {
+            const auto last = repairs[step - 1].frames.size() - 1;
+            if (key == "Escape" || key == "t" || key == "T") {
+                repair.reset();
+            } else if (key == "Left" || key == "Right") {
+                repair->playing = false;
+                if (key == "Left" && repair->frame > 0)
+                    --repair->frame;
+                else if (key == "Right" && repair->frame < last)
+                    ++repair->frame;
+            } else if (key == "space") {
+                if (repair->frame == last)
+                    repair->frame = 0;
+                repair->playing = !repair->playing;
+            } else {
+                return;
+            }
+            refit();
+            draw();
+            return;
+        }
         const auto previousStep = step;
         auto& field = editingRef ? typedRef : typed;
         message.clear();
-        if (key == "Tab")
+        if (key == "t" || key == "T") {
+            if (step == 0 || repairs[step - 1].frames.empty()) {
+                message = step > 0 && !repairs[step - 1].complete
+                    ? "No se pudo capturar el rebalanceo." : "Este paso no tiene rebalanceo.";
+            } else {
+                search.reset();
+                selection.reset();
+                repair.emplace();
+                refit();
+            }
+        } else if (key == "Tab")
             editingRef = !editingRef;
         else if (key == "b" || key == "B")
             startSearch();
@@ -358,7 +510,7 @@ public:
     }
 
     bool verifyEditing() {
-        if (!verify(history))
+        if (!verify(history) || !verifyRepairs())
             return false;
         for (step = 0; step < history.size(); ++step) {
             refit();
@@ -367,6 +519,30 @@ public:
 
         step = 3;
         refit();
+        input.SetKeyEventInformation(0, 0, 't', 0, "t");
+        key();
+        if (!repair || !currentRepair().before ||
+            currentRepair().event != BTreeRebalance::growRoot ||
+            currentRepair().snapshot.pages[0].entries.size() != 3)
+            return false;
+        tick();
+        if (!repair || currentRepair().before || repair->playing ||
+            currentRepair().snapshot.pages.size() != 3)
+            return false;
+        input.SetKeyEventInformation(0, 0, 0, 0, "Left");
+        key();
+        if (!currentRepair().before || step != 3)
+            return false;
+        input.SetKeyEventInformation(0, 0, 0, 0, "Escape");
+        key();
+        if (repair)
+            return false;
+
+        const auto& borrow = repairs.back();
+        if (borrow.frames.size() != 2 || borrow.frames.back().event != BTreeRebalance::borrow ||
+            borrow.frames.back().affected.size() != 3)
+            return false;
+
         typed = "30";
         input.SetKeyEventInformation(0, 0, 'b', 0, "b");
         key();
@@ -385,6 +561,7 @@ public:
             return false;
 
         step = 1;
+        const Ref insertedRef = nextRef;
         input.SetKeyEventInformation(0, 0, '1', 0, "1");
         key();
         input.SetKeyEventInformation(0, 0, '0', 0, "0");
@@ -393,7 +570,7 @@ public:
         key();
         auto entries = history[step].second.pages[0].entries;
         std::sort(entries.begin(), entries.end());
-        if (history.size() != 3 || entries != std::vector<std::pair<int, Ref>>{{10, 1}, {10, 4}})
+        if (history.size() != 3 || entries != std::vector<std::pair<int, Ref>>{{10, 1}, {10, insertedRef}})
             return false;
 
         input.SetKeyEventInformation(0, 0, '1', 0, "1");
@@ -402,14 +579,14 @@ public:
         key();
         input.SetKeyEventInformation(0, 0, '\t', 0, "Tab");
         key();
-        input.SetKeyEventInformation(0, 0, '4', 0, "4");
+        typedRef = std::to_string(insertedRef);
         key();
         input.SetKeyEventInformation(0, 0, 'b', 0, "b");
         key();
-        if (!search || search->reference != 4 || !search->trace.match)
+        if (!search || search->reference != insertedRef || !search->trace.match)
             return false;
         const auto [foundPage, foundCell] = *search->trace.match;
-        if (history[step].second.pages[foundPage].entries[foundCell].second != 4)
+        if (history[step].second.pages[foundPage].entries[foundCell].second != insertedRef)
             return false;
         input.SetKeyEventInformation(0, 0, 0, 0, "Escape");
         key();
@@ -433,6 +610,8 @@ public:
     }
 
     bool verifyVariant() {
+        if (!verifyRepairs())
+            return false;
         using Entry = std::pair<int, Ref>;
         std::vector<Entry> expected;
         bool multipleLeaves = false;
@@ -482,6 +661,13 @@ public:
                         return false;
                 }
             }
+            const auto& frames = repairs[step - 1].frames;
+            for (std::size_t i = 0; i < frames.size(); ++i) {
+                repair = RepairPlayback{i, false};
+                refit();
+                draw();
+            }
+            repair.reset();
             refit();
             draw();
         }
@@ -640,6 +826,8 @@ int main(int argc, char** argv) {
     window->AddRenderer(footer);
     window->SetWindowName("TreeVTK - Arboles B, B+ y B*");
     window->SetSize(900, 600);
+    if (test)
+        window->SetOffScreenRendering(1);
 
     TreeView view(*renderer, *header, *footer);
     vtkNew<vtkRenderWindowInteractor> input;
@@ -655,7 +843,7 @@ int main(int argc, char** argv) {
     if (test) {
         if (tabs.verify())
             return 0;
-        std::cerr << "La prueba de estructura y edicion del arbol fallo.\n";
+        std::cerr << "La prueba de estructura, edicion y rebalanceo del arbol fallo.\n";
         return 1;
     }
     tabs.show(0);

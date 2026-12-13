@@ -38,7 +38,8 @@ public:
     void draw(const TreeFrame& frame,
               std::optional<std::pair<std::size_t, std::size_t>> selection,
               std::span<const std::size_t> visited,
-              std::optional<std::pair<std::size_t, std::size_t>> match);
+              std::optional<std::pair<std::size_t, std::size_t>> match,
+              std::span<const std::size_t> affected = {});
     void showPanel(const std::string& title, const std::string& input,
                    const std::string& selected, const std::string& message);
     std::optional<std::pair<std::size_t, std::size_t>> pick(int x, int y);

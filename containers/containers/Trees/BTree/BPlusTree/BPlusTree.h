@@ -15,7 +15,7 @@
 
 #include <initializer_list>
 #include <utility>
-#include "BTree.h"
+#include "../BTree.h"
 #include "BPlusPage.h"
 #include "BPlusIterator.h"
 

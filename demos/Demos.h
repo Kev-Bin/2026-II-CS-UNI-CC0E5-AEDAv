@@ -18,6 +18,7 @@ void DemoAVLTree();             // DemoTrees.cpp
 void DemoBTree();               // DemoTrees.cpp
 void DemoBStarTree();           // DemoTrees.cpp
 void DemoBPlusTree();           // DemoTrees.cpp
+void DemoRectangleTree();       // DemoRectangleTree.cpp
 void DemoHashTable();           // DemoHashTable.cpp
 void DemoMerkleTree();          // DemoMerkleTree.cpp
 void DemoGraph();               // DemoGraph.cpp

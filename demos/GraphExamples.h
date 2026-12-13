@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <ostream>
+#include <utility>
 #include "../containers/containers/Graphs/UndirectedGraph.h"
 
 namespace graph_examples {
@@ -44,11 +45,37 @@ inline Grafo CrearCuadricula() {
     return g;
 }
 
+inline std::pair<bool, bool> ModificarCuadricula(Grafo& graph) {
+    const bool quitoE = graph.removeVertex(5);
+    const bool quitoCF = graph.removeEdge(3, 6);
+    return {quitoE, quitoCF};
+}
+
+inline Grafo CrearCuadriculaModificada() {
+    Grafo graph = CrearCuadricula();
+    ModificarCuadricula(graph);
+    return graph;
+}
+
+inline Grafo CrearLinea() {
+    Grafo graph;
+    Ref id = 1;
+    double x = 0;
+    for (char nombre : {'A', 'B', 'C', 'D'}) {
+        graph.addVertex({nombre, x, 0}, id);
+        if (id > 1)
+            graph.addEdge(id - 1, id, 1);
+        ++id;
+        x += 1;
+    }
+    return graph;
+}
+
 inline constexpr int anchoMapa = 24;
 inline constexpr int altoMapa = 15;
 
 inline constexpr Ref IdMapa(int x, int y) {
-    return static_cast<Ref>(1 + y * anchoMapa + x);
+    return 1 + y * anchoMapa + x;
 }
 
 inline Grafo CrearMapa() {
@@ -61,7 +88,9 @@ inline Grafo CrearMapa() {
             if (!transitable(x, y))
                 continue;
             const Ref id = IdMapa(x, y);
-            g.addVertex({'?', static_cast<double>(x), static_cast<double>(y)}, id);
+            const double px = x;
+            const double py = y;
+            g.addVertex({'?', px, py}, id);
             if (x > 0 && transitable(x - 1, y))
                 g.addEdge(IdMapa(x - 1, y), id, 1);
             if (y > 0 && transitable(x, y - 1))
