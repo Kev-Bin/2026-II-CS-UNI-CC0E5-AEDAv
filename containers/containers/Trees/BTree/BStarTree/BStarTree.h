@@ -181,6 +181,14 @@ protected:
         redistribute(parent, 0, 2, 1, parent == m_pRoot ? rootOrder() : m_order);
     }
 
+    /**
+     * @brief Redistribuye páginas hermanas y registra el tipo de cambio estructural.
+     * @param parent Página que contiene a los hermanos.
+     * @param first Índice del primer hijo del grupo.
+     * @param from Número de hijos antes de la redistribución.
+     * @param to Número de hijos después de la redistribución.
+     * @param order Orden de las páginas resultantes.
+     */
     void redistribute(Page* parent, size_t first, size_t from, size_t to, size_t order) {
         auto event = BTreeRebalance::redistribute;
         if (from < to)

@@ -1,3 +1,39 @@
+/**
+ * @mainpage AEDA Containers
+ *
+ * Estructuras de datos genéricas y demostraciones en C++23 para CC0E5 (UNI).
+ *
+ * @section aeda_estructuras Árboles y grafos
+ *
+ * - @ref BTree, @ref BPlusTree y @ref BStarTree almacenan pares de valor y
+ *   referencia. @ref BTreeSnapshot permite recorrer una copia por índices y
+ *   @ref BTreeRebalanceTrace registra las reparaciones de una inserción o un borrado.
+ * - @ref RectangleTree indexa rectángulos cerrados en dos dimensiones. Su consulta
+ *   por región devuelve los registros que intersectan la región, incluidos los bordes.
+ *   La @ref guia_rectangle_tree explica el recorrido completo con la demo del proyecto.
+ * - @ref UndirectedGraph guarda un grafo no dirigido y ponderado. Consulta
+ *   @ref GraphAlgorithms.h para componentes, ciclos, bipartición y Prim,
+ *   y @ref AStar.h para caminos de costo mínimo.
+ *
+ * @section aeda_demos Demos de consola y visualizadores
+ *
+ * Usa `make` para compilar las demos y `make run` para abrir el selector.
+ * También puedes pasar el nombre de una demo como argumento, por ejemplo
+ * `./main RectangleTree` o `.\main.exe Graph` en Windows.
+ *
+ * Con VTK 9 disponible para CMake, compila los visualizadores con
+ * `cmake -S . -B build-vtk` y `cmake --build build-vtk`.
+ * `TreeVTK` muestra la búsqueda y el rebalanceo de árboles B, B+ y B*,
+ * `RectangleTreeVTK` muestra la jerarquía de páginas y sus rectángulos,
+ * y `GraphVTK` muestra los pasos de búsqueda de caminos en el grafo.
+ * Los tres ejecutables admiten `--smoke-test`.
+ * Consulta @ref TreeView, @ref RectangleTreeView y @ref GraphView para el renderizado.
+ *
+ * Genera este manual con `doxygen Doxyfile` y abre `docs/html/index.html`.
+ */
+/** @file main.cpp
+ * @brief Selector de demostraciones de consola.
+ */
 #include <iostream>
 #include <sstream>
 #include <string>

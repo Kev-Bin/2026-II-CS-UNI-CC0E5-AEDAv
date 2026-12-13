@@ -89,27 +89,44 @@ struct GraphTraits : public CompareTraits<T, std::less<T>> {
 /**
  * @brief Grafo no dirigido, simple y ponderado, con listas de adyacencia.
  *
- * - **Vértices**: se identifican por un id (Ref) único y guardan un dato T.
- *   Se almacenan en un Vector; un HashTable traduce id -> posición.
- * - **Aristas**: addEdge(u, v, w) guarda (w, v) en la lista de u y (w, u) en
- *   la de v. Grafo simple: no se aceptan bucles (u == v) ni aristas
- *   repetidas.
- * - **Operaciones ilegales**: no lanzan excepción; devuelven false, nullptr,
- *   0 o npos según el caso (vértice inexistente, arista repetida, etc.).
- * - **Concurrencia**: las operaciones que modifican toman el mutex. Las
- *   consultas de lectura (hasVertex, neighbors, getValue...) no lo toman,
- *   igual que los iteradores del proyecto, para que un algoritmo pueda tomar
- *   readLock() una sola vez y luego consultar sin trabarse. bfs()/dfs() toman
- *   el mutex durante todo el recorrido: su visitante no debe modificar el grafo.
- * - **Borrado de vértice**: el último vértice del Vector ocupa su lugar
- *   (O(1) en el Vector) y se borran sus aristas en los vecinos.
+ * @par Vértices y aristas
+ * Cada vértice guarda un dato @c T y un identificador único de tipo Ref.
+ * Una tabla hash traduce el identificador a su posición en el vector de
+ * vértices. Al borrar un vértice, se eliminan sus aristas incidentes y el
+ * último vértice puede ocupar su posición. Usa los identificadores para
+ * referirte a los vértices entre operaciones.
+ * addEdge() almacena una entrada (peso, vecino) en cada extremo. edgeCount()
+ * cuenta cada arista una sola vez. Un bucle, una arista repetida o un extremo
+ * ausente hacen que addEdge() devuelva @c false.
  *
- * Container::push(valor, id) agrega un vértice y Container::remove(valor, id)
- * lo borra (el valor se ignora: el id basta para identificarlo).
+ * @par Uso de la API
+ * addVertex() y removeVertex() indican con su retorno si se modificó el grafo.
+ * Container::push() y Container::remove() también agregan o borran vértices
+ * usando la Ref como identificador. El dato del vértice se actualiza con
+ * setValue() y se consulta con getValue().
+ * @code{.cpp}
+ * UndirectedGraph<std::string> graph;
+ * graph.addVertex("A", 10);
+ * graph.addVertex("B", 20);
+ * graph.addEdge(10, 20, 2.5);
+ * graph.bfs(10, [](Ref id, const std::string& label) {
+ *     std::cout << id << ' ' << label << '\n';
+ * });
+ * @endcode
+ *
+ * @par Recorrido y concurrencia
+ * bfs() y dfs() recorren la componente alcanzable desde el origen y toman
+ * el mutex durante toda la visita. El visitante recibe el identificador y el
+ * dato de cada vértice. Debe evitar llamadas al mismo grafo que tomen el mutex.
+ * Las consultas simples y los iteradores requieren sincronización externa
+ * cuando hay mutaciones concurrentes. Usa readLock() para agrupar lecturas y
+ * copia los datos que necesites conservar después de liberar el bloqueo.
+ * Los algoritmos de @ref GraphAlgorithms.h y @ref AStar.h toman su propio bloqueo.
  *
  * @tparam T      Dato del vértice.
  * @tparam W      Peso de las aristas (debe admitir +, < y W{1}).
  * @tparam Traits Traits del grafo.
+ * @see GraphVertex, GraphTraits, GraphSnapshot
  */
 template <typename T, typename W = double, typename Traits = GraphTraits<T, W>>
 class UndirectedGraph :
@@ -319,6 +336,8 @@ public:
 
     /**
      * @brief Borra la arista u–v.
+     * @param u Primer extremo.
+     * @param v Segundo extremo.
      * @return false si la arista no existe.
      */
     bool removeEdge(Ref u, Ref v) {
@@ -328,6 +347,8 @@ public:
 
     /**
      * @brief Cambia el dato de un vértice.
+     * @param id Identificador del vértice.
+     * @param value Nuevo dato.
      * @return false si el vértice no existe.
      */
     bool setValue(Ref id, const value_type& value) {
@@ -344,18 +365,22 @@ public:
     // ------------------------------------------------------------------
 
     /**
-     * @brief Toma el mutex del grafo hasta que se destruya el lock devuelto.
+     * @brief Adquiere el mutex exclusivo del grafo para agrupar lecturas.
      *
-     * Lo usan los algoritmos externos para leer el grafo de forma consistente.
-     * Mientras se tenga, no se deben llamar métodos que modifiquen el grafo
-     * (std::mutex no es recursivo).
+     * Mientras se mantenga el bloqueo, usa las consultas de lectura como
+     * vertexAt(), neighbors() y getValue(). Libéralo antes de llamar a una
+     * mutación, a bfs(), a dfs() o a un algoritmo que adquiera el mismo mutex.
+     * @return Bloqueo que libera el mutex cuando se destruye.
      */
     [[nodiscard]] std::unique_lock<std::mutex> readLock() const {
         return std::unique_lock<std::mutex>(m_mutex);
     }
 
+    /// @brief Indica si el grafo carece de vértices.
     bool    empty()       const override { return m_vertices.empty(); }
+    /// @brief Número de vértices almacenados.
     size_t  vertexCount() const          { return m_vertices.size(); }
+    /// @brief Número de aristas no dirigidas, una por cada par de extremos conectado.
     size_t  edgeCount()   const          { return m_edgeCount; }
 
     /// @brief Indica si existe el vértice @p id.
@@ -367,18 +392,18 @@ public:
     /// @brief Posición del vértice @p id (0 .. vertexCount()-1), o npos.
     size_t indexOf(Ref id) const { return internalIndexOf(id); }
 
-    /// @brief Vértice en la posición @p index (getValue() = Vertex, getRef() = id), o nullptr.
+    /// @brief Puntero prestado al vértice en @p index, o nullptr si está fuera del vector.
     const Node* vertexAt(size_t index) const {
         return index < m_vertices.size() ? &m_vertices[index] : nullptr;
     }
 
-    /// @brief Dato del vértice @p id, o nullptr si no existe.
+    /// @brief Puntero prestado al dato del vértice @p id, o nullptr si no existe.
     const value_type* getValue(Ref id) const {
         const size_t idx = internalIndexOf(id);
         return idx == npos ? nullptr : &m_vertices[idx].getValue().data();
     }
 
-    /// @brief Aristas del vértice @p id como nodos (peso, idVecino), o nullptr.
+    /// @brief Lista prestada de aristas de @p id como nodos (peso, idVecino), o nullptr si no existe.
     const Adjacency* neighbors(Ref id) const {
         const size_t idx = internalIndexOf(id);
         return idx == npos ? nullptr : &m_vertices[idx].getValue().adjacency();
@@ -390,7 +415,7 @@ public:
         return adj ? adj->size() : 0;
     }
 
-    /// @brief Peso de la arista u–v, o nullptr si no existe.
+    /// @brief Puntero prestado al peso de la arista u–v, o nullptr si no existe.
     const W* weight(Ref u, Ref v) const {
         const Adjacency* adj = neighbors(u);
         if (!adj)
@@ -406,6 +431,8 @@ public:
     /**
      * @brief Recorrido en anchura desde @p start.
      * @tparam Visit Invocable con (Ref id, const T& dato).
+     * @param start Identificador del vértice de origen.
+     * @param visit Función llamada una vez por vértice alcanzable bajo el mutex.
      * @return false si @p start no existe.
      */
     template <typename Visit>
@@ -448,6 +475,8 @@ public:
      * la versión recursiva.
      *
      * @tparam Visit Invocable con (Ref id, const T& dato).
+     * @param start Identificador del vértice de origen.
+     * @param visit Función llamada una vez por vértice alcanzable bajo el mutex.
      * @return false si @p start no existe.
      */
     template <typename Visit>

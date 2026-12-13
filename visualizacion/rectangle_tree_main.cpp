@@ -1,3 +1,6 @@
+/** @file rectangle_tree_main.cpp
+ * @brief Aplicación RectangleTreeVTK para reproducir inserciones, consultas y borrados.
+ */
 #include "RectangleTreeView.h"
 #include "../demos/RectangleTreeExamples.h"
 #include <vtkActorCollection.h>

@@ -31,6 +31,26 @@ struct PathResult {
     size_t      expanded = 0;       ///< Vértices cerrados (sacados del heap) durante la búsqueda.
 };
 
+/// @brief Tipo de evento emitido durante la búsqueda A*.
+enum class AStarStep {
+    Open,  ///< Inserta o reabre un vértice en la cola de prioridad.
+    Expand ///< Extrae un vértice vigente y lo marca como cerrado.
+};
+
+/**
+ * @brief Datos entregados al observador de la búsqueda A*.
+ * @tparam W Tipo del peso y de las estimaciones.
+ */
+template <typename W>
+struct AStarEvent {
+    AStarStep step; ///< Tipo de evento.
+    Ref vertex; ///< Identificador del vértice del evento.
+    Ref parent; ///< Predecesor para Open. En el origen y en Expand coincide con @c vertex.
+    W g; ///< Costo conocido desde el origen hasta el vértice.
+    W h; ///< Estimación al destino para Open. En Expand se inicializa por defecto.
+    W f; ///< Prioridad g + h para Open. En Expand se inicializa por defecto.
+};
+
 /**
  * @brief Camino de menor costo de @p source a @p target con A*.
  *
@@ -43,22 +63,14 @@ struct PathResult {
  *
  * @tparam G         Grafo (UndirectedGraph u otro con la misma API de lectura).
  * @tparam Heuristic Invocable <tt>W h(const T& actual, const T& destino)</tt>.
+ * @tparam Observer  Invocable que recibe un AStarEvent del tipo de peso del grafo.
  * @param g         Grafo.
  * @param source    Id del origen.
  * @param target    Id del destino.
  * @param heuristic Estimación del costo restante.
+ * @param observe   Observador ejecutado bajo readLock(). Debe limitarse a registrar datos.
  * @return PathResult; found == false si algún id no existe o no hay camino.
  */
-enum class AStarStep { Open, Expand };
-
-template <typename W>
-struct AStarEvent {
-    AStarStep step;
-    Ref vertex, parent;
-    W g, h, f;
-};
-
-// El observador se ejecuta bajo readLock() y solo debe registrar datos.
 template <typename G, typename Heuristic, typename Observer>
 PathResult<typename G::weight_type> aStar(const G& g, Ref source, Ref target,
                                         Heuristic heuristic, Observer&& observe) {
@@ -137,6 +149,16 @@ PathResult<typename G::weight_type> aStar(const G& g, Ref source, Ref target,
     return result;
 }
 
+/**
+ * @brief Ejecuta A* sin registrar eventos.
+ * @tparam G Grafo con la interfaz de lectura de UndirectedGraph.
+ * @tparam Heuristic Invocable que estima el costo entre los datos de dos vértices.
+ * @param g Grafo.
+ * @param source Identificador del origen.
+ * @param target Identificador del destino.
+ * @param heuristic Estimación del costo restante.
+ * @return Resultado con el camino y el costo si se alcanza el destino.
+ */
 template <typename G, typename Heuristic>
 PathResult<typename G::weight_type> aStar(const G& g, Ref source, Ref target, Heuristic heuristic) {
     return aStar(g, source, target, heuristic, [](const auto&) {});

@@ -68,28 +68,42 @@ struct BTreeDescTraits : BTreeTraits<DescendingTraits<T>, PageT> {};
 /**
  * @brief Árbol B de orden @c m.
  *
- * - Cada página tiene entre ⌈m/2⌉ - 1 y @c m - 1 claves (la raíz puede
- *   tener menos) y todas las hojas están al mismo nivel.
- * - **Inserción**: siempre en una hoja. Si una página desborda, su padre la
- *   parte y la clave del medio sube; si desborda la raíz, el árbol crece un
- *   nivel.
- * - **Borrado** por par (valor, Ref): en una hoja se quita directamente; en
- *   una página interna se reemplaza por su predecesor. Si una página queda
- *   bajo el mínimo, pide prestado a un hermano o se fusiona con él.
- * - **Duplicados**: se admiten valores repetidos con distinta Ref; se
- *   insertan después de los iguales, conservando el orden de llegada.
- * - **Concurrencia**: las operaciones públicas heredadas de Container (push,
- *   remove, clear, copy, write, read) toman el mutex; los métodos
- *   @c internal* asumen que ya está tomado.
- * - Las operaciones ilegales se ignoran sin lanzar excepciones.
+ * @par Páginas y orden
+ * En el árbol B clásico una página admite hasta @c m-1 claves. Las páginas
+ * que no son la raíz conservan al menos ⌈m/2⌉ − 1 claves. Una página interna
+ * con @c k claves tiene @c k+1 hijos ordenados por los intervalos que delimitan
+ * sus claves. Las hojas están todas a la misma profundidad.
  *
- * Las clases derivadas cambian el comportamiento redefiniendo internalPush,
- * internalCopy, o los virtuales removeFrom (dónde se borra) y fixUnderflow
- * (cómo se repara), o usando un tipo de página propio en los traits.
+ * @par Inserción y borrado
+ * La inserción baja hasta una hoja con el comparador de @p Traits. Admite
+ * valores repetidos, incluso con la misma referencia. Si una página rebasa
+ * su capacidad, se divide, promueve la clave central y puede desbordar al
+ * padre. La división de la raíz aumenta la altura.
+ * El borrado busca una ocurrencia del par (valor, Ref) entre las claves
+ * equivalentes y los hijos adyacentes. En una página interna sustituye la
+ * clave por su predecesora. Una página bajo el mínimo toma prestada una clave
+ * a través del padre o se fusiona con una hermana. Si la raíz pierde su última
+ * clave, su único hijo pasa a ser raíz o el árbol queda vacío.
+ *
+ * @par Recorrido y concurrencia
+ * Los iteradores visitan claves de hojas y páginas internas en el orden del
+ * comparador. Usa @c BTreeDescTraits para recorrer en orden descendente.
+ * Los iteradores y empty() requieren sincronización externa si otro hilo
+ * modifica el árbol. Las mutaciones públicas, la copia y snapshot() toman
+ * el mutex. snapshot() copia las páginas con sus enlaces por índice y puede
+ * usarse para recorrer la estructura mientras el árbol original cambia.
+ *
+ * @par Trazas y variantes
+ * pushTraced() y removeTraced() aplican una modificación y copian los estados
+ * antes y después de cada reparación registrada. Cada estado copia el árbol
+ * completo, por lo que conviene usar estas operaciones cuando se necesitan
+ * los pasos del rebalanceo. BStarTree cambia cómo se reparten las claves y
+ * BPlusTree guarda los registros en hojas enlazadas y usa separadores en
+ * las páginas internas.
  *
  * @tparam Traits BTreeAscTraits<T>, BTreeDescTraits<T> u otro BTreeTraits.
  *
- * @see BTreePage, BStarTree, BPlusTree
+ * @see BTreePage, BTreeIterator, BTreeSnapshot, BTreeRebalanceTrace, BStarTree, BPlusTree
  */
 template <typename Traits>
 class BTree : public Container<Traits, BTree<Traits>> {
@@ -269,7 +283,17 @@ protected:
         traceRepair(BTreeRebalance::merge, parent, first, 2, 1, [&] { parent->merge(first); });
     }
 
-    /// @brief Registra estados recorribles antes y después de una reparación exitosa.
+    /**
+     * @brief Ejecuta una reparación y captura sus estados si hay una traza activa.
+     * @tparam Repair Invocable sin argumentos que devuelve @c void o @c bool.
+     * @param event Tipo de reparación.
+     * @param parent Página que contiene a los hijos afectados, o @c nullptr para enfocar la raíz.
+     * @param first Índice del primer hijo afectado.
+     * @param from Número de hijos de origen indicados por la reparación.
+     * @param to Número de hijos de destino indicados por la reparación.
+     * @param repair Operación que modifica el árbol. Un retorno @c false descarta el estado previo.
+     * @return Resultado de la reparación, o @c true si su retorno es @c void.
+     */
     template <typename Repair>
     bool traceRepair(BTreeRebalance event, const Page* parent, size_t first, size_t from,
                      size_t to, Repair repair) {
@@ -402,28 +426,50 @@ public:
     /// @brief Orden @c m del árbol. @return El orden.
     size_t order() const { return m_order; }
 
-    /// @brief Copia las páginas y sus enlaces sin exponer punteros internos.
+    /**
+     * @brief Copia las páginas y sus enlaces bajo el mutex del árbol.
+     * @return Copia independiente con la raíz y los enlaces expresados como índices de página.
+     */
     BTreeSnapshot<value_type, Ref> snapshot() const {
         std::scoped_lock lock(m_mutex);
         return snapshotUnlocked();
     }
 
-    using RebalanceTrace = BTreeRebalanceTrace<value_type, Ref>;
+    using RebalanceTrace = BTreeRebalanceTrace<value_type, Ref>; ///< Traza de una modificación.
 
-    /// @brief Inserta y captura el rebalanceo de esta operación bajo el mutex.
+    /**
+     * @brief Inserta y captura el rebalanceo bajo el mismo mutex.
+     * @param value Valor de la clave.
+     * @param ref Referencia asociada.
+     * @return Traza de las reparaciones. Puede estar vacía si no hubo cambios estructurales.
+     * @see BTreeRebalanceTrace
+     */
     RebalanceTrace pushTraced(const value_type& value, Ref ref) {
         return mutateTraced(value, ref, true);
     }
 
-    /// @brief Borra y captura el rebalanceo de esta operación bajo el mutex.
+    /**
+     * @brief Borra el par exacto y captura el rebalanceo bajo el mismo mutex.
+     * @param value Valor de la clave que se busca.
+     * @param ref Referencia del par que se busca.
+     * @return Traza de las reparaciones. Un par ausente deja el árbol intacto y la traza vacía.
+     * @see BTreeRebalanceTrace
+     */
     RebalanceTrace removeTraced(const value_type& value, Ref ref) {
         return mutateTraced(value, ref, false);
     }
 
 private:
-    using RepairFrame = typename RebalanceTrace::Frame;
-    RebalanceTrace* m_trace = nullptr;
+    using RepairFrame = typename RebalanceTrace::Frame; ///< Estado de una reparación.
+    RebalanceTrace* m_trace = nullptr; ///< Traza de la operación activa, protegida por el mutex.
 
+    /**
+     * @brief Aplica una modificación con una traza asociada durante toda la operación.
+     * @param value Valor del registro.
+     * @param ref Referencia del registro.
+     * @param insert Verdadero para insertar y falso para borrar.
+     * @return Secuencia de estados capturados y su indicador de completitud.
+     */
     RebalanceTrace mutateTraced(const value_type& value, Ref ref, bool insert) {
         std::scoped_lock lock(m_mutex);
         RebalanceTrace trace;
@@ -478,6 +524,14 @@ private:
         }
     }
 
+    /**
+     * @brief Copia el árbol cuando el llamador ya tiene el mutex.
+     * @param focus Página que se identifica en la copia, si se solicita.
+     * @param[out] affected Si se proporciona, recibe los índices de @p focus y sus hijos afectados.
+     * @param first Primer hijo afectado de @p focus.
+     * @param count Cantidad de hijos afectados.
+     * @return Copia en preorden con los enlaces entre hojas, si el tipo de página los admite.
+     */
     BTreeSnapshot<value_type, Ref> snapshotUnlocked(const Page* focus = nullptr,
                                                     std::vector<size_t>* affected = nullptr,
                                                     size_t first = 0, size_t count = 0) const {

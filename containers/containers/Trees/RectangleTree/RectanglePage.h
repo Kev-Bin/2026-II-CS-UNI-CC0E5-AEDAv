@@ -19,9 +19,14 @@
  */
 class RectanglePage {
 public:
-    using Node = GeneralNode<Rectangle>;
-    using Child = std::unique_ptr<RectanglePage>;
+    using Node = GeneralNode<Rectangle>; ///< Par de rectángulo y referencia.
+    using Child = std::unique_ptr<RectanglePage>; ///< Propiedad exclusiva de una página hija.
 
+    /**
+     * @brief Crea una página vacía con espacio para el desbordamiento temporal.
+     * @param capacity Máximo de entradas tras la división. El mínimo admitido es 3.
+     * @param leaf Selecciona una hoja si es verdadero y una página interna si es falso.
+     */
     explicit RectanglePage(size_t capacity = 4, bool leaf = true)
         : m_capacity(capacity < 3 ? 3 : capacity), m_leaf(leaf) {
         if (m_leaf)
@@ -34,6 +39,7 @@ public:
     RectanglePage& operator=(const RectanglePage&) = delete;
 
     size_t capacity() const { return m_capacity; }
+    /// @brief Ocupación mínima fuera de la raíz, igual a la mitad entera de la capacidad.
     size_t minEntries() const { return m_capacity / 2; }
     size_t size() const { return m_leaf ? m_records.size() : m_branches.size(); }
     bool empty() const { return size() == 0; }
@@ -50,7 +56,7 @@ public:
         return index < m_branches.size() ? m_branches[index].child.get() : nullptr;
     }
 
-    /// @copydoc childAt
+    /// @brief Devuelve un hijo prestado de solo lectura o nullptr si el índice no corresponde.
     const RectanglePage* childAt(size_t index) const {
         return index < m_branches.size() ? m_branches[index].child.get() : nullptr;
     }

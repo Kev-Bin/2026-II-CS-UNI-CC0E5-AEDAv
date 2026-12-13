@@ -1,3 +1,6 @@
+/** @file tree_main.cpp
+ * @brief Aplicación TreeVTK para buscar y editar claves y reproducir el rebalanceo.
+ */
 #include "../containers/containers/Trees/BTree/BTree.h"
 #include "../containers/containers/Trees/BTree/BPlusTree/BPlusTree.h"
 #include "../containers/containers/Trees/BTree/BStarTree/BStarTree.h"

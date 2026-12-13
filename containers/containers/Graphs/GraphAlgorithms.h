@@ -28,7 +28,11 @@ Vector<V> filled(size_t n, const V& value) {
 
 /**
  * @brief Pinta con @p label todos los vértices alcanzables desde @p start (BFS por posiciones).
- * @param comp Etiqueta de componente por posición; -1 = sin visitar.
+ * @tparam G Grafo con la interfaz de lectura de UndirectedGraph.
+ * @param g Grafo que se recorre con el bloqueo de lectura ya adquirido.
+ * @param start Posición del vértice inicial.
+ * @param label Etiqueta que se asigna a la componente.
+ * @param[in,out] comp Etiqueta de componente por posición. El valor -1 indica que falta visitar el vértice.
  */
 template <typename G>
 void labelComponent(const G& g, size_t start, long long label, Vector<long long>& comp) {

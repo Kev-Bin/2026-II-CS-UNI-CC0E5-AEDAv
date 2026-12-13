@@ -1,3 +1,6 @@
+/** @file
+ * @brief Aplicación GraphVTK para recorrer búsquedas de caminos sobre grafos de ejemplo.
+ */
 #include <vtkActor.h>
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>

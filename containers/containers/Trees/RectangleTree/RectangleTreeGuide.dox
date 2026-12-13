@@ -1,0 +1,113 @@
+/**
+ * @page guia_rectangle_tree Guía de RectangleTree
+ *
+ * @ref RectangleTree implementa un R-tree bidimensional. Sirve para buscar
+ * registros por una zona, por ejemplo, para encontrar qué objetos de un mapa
+ * tocan el área visible. Cada registro es un par formado por un @ref Rectangle
+ * y una referencia @c Ref que lo identifica junto con sus coordenadas.
+ *
+ * @section rect_paginas Rectángulos y páginas
+ *
+ * Un rectángulo se escribe como `(xMin, yMin, xMax, yMax)`. Los extremos
+ * deben ser finitos y cumplir `xMin <= xMax` y `yMin <= yMax`. Los bordes
+ * forman parte del rectángulo y se admiten segmentos y puntos. Dos registros
+ * pueden tener las mismas coordenadas si se distinguen por su referencia.
+ *
+ * Una @ref RectanglePage puede guardar dos tipos de entradas, según su papel:
+ *
+ * - Una **hoja** guarda registros. Cada entrada contiene el rectángulo de un
+ *   objeto y su referencia.
+ * - Una **página interna** guarda todos sus hijos en una lista de entradas.
+ *   Cada entrada contiene un enlace a un hijo y su **envolvente**, el
+ *   rectángulo más pequeño que cubre todo el contenido de ese hijo.
+ *
+ * Por ejemplo, una página padre con dos hijos guarda dos entradas:
+ *
+ * @code{.unparsed}
+ * Página padre
+ * ├─ Entrada 0 → Hijo A, envolvente (0, 0, 4, 3)
+ * └─ Entrada 1 → Hijo B, envolvente (8, 1, 10, 4)
+ * @endcode
+ *
+ * Una consulta en `(9, 2)` entra solo al hijo B porque queda fuera de la
+ * envolvente de A. La **envolvente de la página padre completa** es
+ * `(0, 0, 10, 4)`. Se obtiene al unir las envolventes de A y B. Si el padre
+ * tiene a su vez un padre, esa envolvente completa es la que se guarda allí
+ * junto al enlace a esta página.
+ *
+ * Todas las hojas quedan a la misma profundidad. Con capacidad @c M, cada
+ * página que no es raíz conserva entre ⌊M/2⌋ y @c M entradas al terminar
+ * la operación.
+ *
+ * @section rect_insercion Inserción y división
+ *
+ * 1. @ref RectangleTree::push valida el rectángulo y descarta el par exacto
+ *    si ya existe.
+ * 2. Para elegir una hoja, el árbol baja por la rama cuya envolvente necesita
+ *    el menor aumento de área. En caso de empate prefiere la envolvente de
+ *    menor área y luego el hijo con menos entradas.
+ * 3. Si una página alcanza @c M+1 entradas, la división cuadrática elige como
+ *    semillas el par que desperdiciaría más área al agruparse. Luego asigna
+ *    cada entrada a un grupo según el aumento de área, reservando las
+ *    entradas necesarias para que ambos alcancen su ocupación mínima.
+ * 4. El padre actualiza sus envolventes y agrega la página hermana. Si el
+ *    desbordamiento llega a la raíz, se crea una raíz con los dos grupos como hijos.
+ *
+ * @section rect_consultas Búsqueda exacta y por región
+ *
+ * - @ref RectangleTree::contains busca el par exacto. Solo explora ramas cuya
+ *   envolvente contiene por completo el rectángulo buscado.
+ * - @ref RectangleTree::search devuelve todos los registros que intersectan
+ *   la región, aunque solo la toquen por un borde o una esquina. Descarta las
+ *   ramas con envolventes disjuntas y comprueba cada registro de las hojas
+ *   alcanzadas. Una región inválida devuelve @c false. Una región válida sin
+ *   coincidencias devuelve @c true con un vector vacío.
+ *
+ * Si se piden las páginas visitadas, la búsqueda registra cada camino como
+ * una secuencia de índices de hijo. El camino de la raíz es vacío. Para
+ * dibujar el recorrido, @ref RectangleTree::snapshot copia las páginas con
+ * índices propios y el visor traduce cada camino siguiendo esos enlaces.
+ * Usa una copia del mismo estado del árbol que se consultó.
+ *
+ * @section rect_borrado Borrado y contracción
+ *
+ * @ref RectangleTree::remove localiza el par exacto y actualiza las
+ * envolventes afectadas. Si una página queda por debajo del mínimo, se
+ * desprende la rama afectada y se reinsertan sus registros restantes. Si
+ * la raíz tiene un solo hijo, este ocupa su lugar. El árbol vuelve a tener
+ * raíz vacía al desaparecer el último registro.
+ *
+ * @section rect_demo Ejemplo de la demo del repositorio
+ *
+ * Con capacidad 4, las primeras cuatro inserciones caben en la raíz hoja.
+ * La quinta genera una raíz interna y dos hojas:
+ *
+ * @code{.unparsed}
+ * Raíz  (0, 0, 13, 13)
+ * ├─ Hoja (0, 0, 3, 2)      Ref 1, 5, 3
+ * └─ Hoja (10, 10, 13, 13)  Ref 4, 2
+ * @endcode
+ *
+ * @code{.cpp}
+ * RectangleTree tree(4);
+ * tree.push({0, 0, 2, 2}, 1);
+ * tree.push({10, 10, 12, 12}, 2);
+ * tree.push({0, 0, 2, 2}, 3);
+ * tree.push({11, 11, 13, 13}, 4);
+ * tree.push({1, 0, 3, 1}, 5);
+ *
+ * std::vector<RectangleTree::Node> matches;
+ * std::vector<RectangleTree::SearchPath> visited;
+ * tree.search({1, 1, 10, 10}, matches, &visited); // Ref 1, 5, 3 y 2
+ * tree.remove({11, 11, 13, 13}, 4);              // La raíz vuelve a ser hoja
+ * @endcode
+ *
+ * La consulta examina las dos hojas. La Ref 2 coincide porque su esquina
+ * `(10, 10)` pertenece a la región. Al borrar la Ref 4, la segunda hoja
+ * queda con una entrada, por debajo del mínimo de dos. Se desprende esa
+ * hoja, la raíz se contrae y se reinserta la Ref 2.
+ *
+ * Ejecuta `./main RectangleTree` (o `.\main.exe RectangleTree` en Windows)
+ * para ver las páginas y resultados, o abre `RectangleTreeVTK` para recorrer
+ * los mismos cambios con las flechas izquierda y derecha.
+ */

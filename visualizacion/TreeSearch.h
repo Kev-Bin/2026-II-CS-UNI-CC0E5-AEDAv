@@ -1,3 +1,6 @@
+/** @file TreeSearch.h
+ * @brief Recorrido de búsqueda sobre copias de árboles B, B+ y B*.
+ */
 #pragma once
 
 #include <algorithm>
@@ -6,11 +9,28 @@
 #include <utility>
 #include <vector>
 
+/// @brief Páginas visitadas y primera celda que satisface la búsqueda.
 struct TreeSearchTrace {
-    std::vector<std::size_t> pages;
-    std::optional<std::pair<std::size_t, std::size_t>> match;
+    std::vector<std::size_t> pages; ///< Índices de página en orden de visita.
+    std::optional<std::pair<std::size_t, std::size_t>> match; ///< Par (página, ranura), si hay coincidencia.
 };
 
+/**
+ * @brief Busca una clave y registra las páginas visitadas en la copia.
+ *
+ * Si hay separadores iguales a la clave, examina los hijos delimitados por
+ * ese rango porque pueden contener duplicados con referencias diferentes.
+ *
+ * @tparam Snapshot Tipo de copia con la interfaz de BTreeSnapshot.
+ * @tparam Value Tipo de la clave buscada.
+ * @tparam Compare Comparador que mantiene el orden de las entradas de la copia.
+ * @param tree Copia que se quiere recorrer.
+ * @param value Clave buscada.
+ * @param compare Comparador de claves.
+ * @param leafRecordsOnly Limita las coincidencias a las hojas, como en un árbol B+.
+ * @param reference Referencia que debe coincidir, si se especifica.
+ * @return Secuencia de visita y posición de la primera coincidencia, si existe.
+ */
 template <typename Snapshot, typename Value, typename Compare>
 TreeSearchTrace traceTreeSearch(const Snapshot& tree, const Value& value,
                                 Compare compare, bool leafRecordsOnly,

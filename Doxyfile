@@ -14,14 +14,12 @@ OUTPUT_LANGUAGE        = Spanish
 #---------------------------------------------------------------------------
 # Entrada
 #---------------------------------------------------------------------------
-INPUT                  = README.md . containers
+INPUT                  = main.cpp sheet.cpp foreach.h types.h containers demos visualizacion
 RECURSIVE              = YES
-FILE_PATTERNS          = *.h *.hpp *.cpp *.md
-EXCLUDE                = docs .git .vscode "Script SQL"
-EXCLUDE_PATTERNS       = */docs/* */.git/*
+FILE_PATTERNS          = *.h *.hpp *.cpp *.dox
 EXCLUDE_SYMBOLS        = __*_H__
-USE_MDFILE_AS_MAINPAGE = README.md
 INPUT_ENCODING         = UTF-8
+STRIP_FROM_PATH        = .
 
 #---------------------------------------------------------------------------
 # Que se extrae

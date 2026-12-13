@@ -1,3 +1,6 @@
+/** @file GraphView.h
+ * @brief Renderizado VTK del grafo y del estado de la búsqueda de caminos.
+ */
 #pragma once
 
 #include "GraphSnapshot.h"
@@ -17,6 +20,7 @@
 #include <algorithm>
 #include <sstream>
 
+/// @brief Dibuja un GraphSnapshot y expone sus actores para seleccionar y resaltar el recorrido.
 class GraphView {
     vtkRenderer& renderer;
     vtkNew<vtkTextActor> heading;
@@ -70,8 +74,14 @@ class GraphView {
     }
 
 public:
-    std::map<Ref, vtkSmartPointer<vtkActor>> vertices;
-    std::map<std::pair<Ref, Ref>, vtkSmartPointer<vtkActor>> edges;
+    std::map<Ref, vtkSmartPointer<vtkActor>> vertices; ///< Actores por identificador de vértice.
+    std::map<std::pair<Ref, Ref>, vtkSmartPointer<vtkActor>> edges; ///< Actores por par ordenado de extremos.
+
+    /**
+     * @brief Prepara los textos del pie para mostrar el escenario y los controles.
+     * @param target Renderizador que recibe los actores del grafo.
+     * @param footer Renderizador del pie de la ventana.
+     */
     GraphView(vtkRenderer& target, vtkRenderer& footer) : renderer(target) {
         footer.SetBackground(0.92, 0.89, 0.82);
         addFooterText(footer, *heading, 122, 20);
@@ -84,15 +94,26 @@ public:
         controls->SetInput("Espacio Iniciar/pausar    Flechas Pasos    R Reiniciar    +/- Velocidad    Clic Elegir    Arrastrar Rotar");
     }
 
+    /// @brief Actualiza el título del escenario. @param description Título que se muestra.
     void showScenario(const std::string& description) {
         heading->SetInput(description.c_str());
     }
 
+    /**
+     * @brief Actualiza el estado de la búsqueda en el pie.
+     * @param route Texto con los extremos de la consulta.
+     * @param detail Texto con el progreso o el resultado.
+     */
     void showStatus(const std::string& route, const std::string& detail) {
         endpoints->SetInput(route.c_str());
         progress->SetInput(detail.c_str());
     }
 
+    /**
+     * @brief Sustituye los actores del grafo y reajusta la cámara a sus límites.
+     * @param graph Copia a representar.
+     * @param compact Activa una geometría más simple y omite etiquetas y pesos.
+     */
     void draw(const GraphSnapshot& graph, bool compact = false) {
         renderer.RemoveAllViewProps();
         vertices.clear();

@@ -10,25 +10,48 @@
 #include "RectanglePage.h"
 #include "RectangleTreeSnapshot.h"
 
+/**
+ * @brief Índice espacial de pares (rectángulo, referencia) en dos dimensiones.
+ *
+ * Las hojas guardan los registros y cada rama guarda la envolvente de su hijo.
+ * La inserción elige la rama que menos amplía su envolvente y aplica una
+ * división cuadrática al desbordar. El borrado condensa las ramas con baja
+ * ocupación y reinserta sus registros restantes.
+ *
+ * @code{.cpp}
+ * RectangleTree tree;
+ * tree.push({0, 0, 2, 2}, 1);
+ * std::vector<RectangleTree::Node> matches;
+ * tree.search({2, 2, 3, 3}, matches); // Incluye el registro por el borde común.
+ * @endcode
+ *
+ * @see @ref guia_rectangle_tree
+ * @see Rectangle, RectanglePage, RectangleTreeSnapshot
+ */
 class RectangleTree {
 public:
-    using Node = RectanglePage::Node;
-    using SearchPath = std::vector<size_t>;
+    using Node = RectanglePage::Node; ///< Registro con rectángulo y referencia.
+    using SearchPath = std::vector<size_t>; ///< Índices de hijo desde la raíz hasta una página.
 
+    /**
+     * @brief Crea un R-tree vacío.
+     * @param capacity Máximo de entradas por página tras el rebalanceo. El mínimo admitido es 3.
+     */
     explicit RectangleTree(size_t capacity = 4)
         : m_capacity(capacity < 3 ? 3 : capacity) {}
 
     RectangleTree(const RectangleTree&) = delete;
     RectangleTree& operator=(const RectangleTree&) = delete;
 
-    size_t capacity() const { return m_capacity; }
-    size_t size() const { return m_size; }
-    bool empty() const { return m_size == 0; }
+    size_t capacity() const { return m_capacity; } ///< Capacidad configurada por página.
+    size_t size() const { return m_size; } ///< Número de registros del árbol.
+    bool empty() const { return m_size == 0; } ///< Indica si el árbol carece de registros.
 
     /// @brief Raíz prestada para inspección. Su vigencia puede terminar al modificar el árbol.
     const RectanglePage* root() const { return m_root.get(); }
 
     /// @brief Copia envolventes, referencias y conexiones por índice.
+    /// @return Copia independiente de las páginas actuales.
     RectangleTreeSnapshot snapshot() const {
         RectangleTreeSnapshot result;
         if (m_root)
@@ -36,23 +59,29 @@ public:
         return result;
     }
 
+    /// @brief Elimina todos los registros y libera sus páginas.
     void clear() {
         m_root.reset();
         m_size = 0;
     }
 
-    /// @brief Comprueba si ya existe el par exacto de rectángulo y referencia.
+    /**
+     * @brief Comprueba si ya existe el par exacto de rectángulo y referencia.
+     * @param rect Rectángulo buscado.
+     * @param ref Referencia buscada.
+     * @return Verdadero si ambos identifican un registro presente.
+     */
     bool contains(const Rectangle& rect, Ref ref) const {
         return m_root && rect.valid() && containsIn(*m_root, rect, ref);
     }
 
     /**
      * @brief Reemplaza results por los registros que intersectan la región.
+     * @param region Rectángulo cerrado de consulta.
+     * @param[out] results Registros coincidentes en orden de recorrido.
+     * @param[out] visited Caminos a las páginas visitadas, si se solicita. La raíz tiene un camino vacío.
      * @return false si la región es inválida. Una consulta válida sin
      *         coincidencias devuelve true con results vacío.
-     *
-     * El orden depende del recorrido. Si se pide, visited guarda un camino
-     * de índices de hijo por página visitada. La raíz tiene un camino vacío.
      */
     bool search(const Rectangle& region, std::vector<Node>& results,
                 std::vector<SearchPath>* visited = nullptr) const {
@@ -69,7 +98,12 @@ public:
         return true;
     }
 
-    /// @brief Inserta un par válido. Devuelve false si es inválido o duplicado.
+    /**
+     * @brief Inserta un par de rectángulo y referencia.
+     * @param rect Rectángulo que se va a indexar.
+     * @param ref Referencia asociada al rectángulo.
+     * @return Falso si el rectángulo es inválido o el par ya existe.
+     */
     bool push(const Rectangle& rect, Ref ref) {
         if (!rect.valid() || contains(rect, ref))
             return false;
@@ -79,7 +113,12 @@ public:
         return true;
     }
 
-    /// @brief Borra el par exacto y reincorpora los registros de la rama desprendida.
+    /**
+     * @brief Borra el par exacto y reinserta los registros de las ramas desprendidas.
+     * @param rect Rectángulo del registro buscado.
+     * @param ref Referencia del registro buscado.
+     * @return Verdadero si se borró el registro.
+     */
     bool remove(const Rectangle& rect, Ref ref) {
         if (!m_root || !rect.valid())
             return false;
